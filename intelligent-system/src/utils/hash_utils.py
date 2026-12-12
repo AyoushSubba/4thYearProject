@@ -10,3 +10,7 @@ def calculate_sha256(file_path):
             sha256.update(chunk)
 
     return sha256.hexdigest()
+
+def calculate_url_id(url: str) -> str:
+    normalized = url.strip()
+    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()[:24]

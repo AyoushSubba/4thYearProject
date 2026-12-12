@@ -176,7 +176,7 @@ def detect_changes():
 
     documents = load_json(METADATA_FILE)
     discovery_run = load_json(DISCOVERY_RUN_FILE)
-    manifest = load_json(MANIFEST_FILE)
+    manifest = load_json(MANIFEST_FILE) if MANIFEST_FILE.exists() else []
 
     if not documents:
         raise ValueError("Discovery list is empty.")
