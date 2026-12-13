@@ -104,6 +104,10 @@ def fetch_matching_rules(
             cols = [d[0] for d in cur.description]
             rows = [dict(zip(cols, r)) for r in cur.fetchall()]
 
+    has_claim_context = bool(code_upper) or any(
+        k in q_lower for k in ("reject", "claim", "discharge", "denied", "pre-auth", "preauth", "pending")
+    )
+
     matched: list[dict[str, Any]] = []
     for row in rows:
         rule_code = (row.get("rejection_code") or "").upper()
@@ -113,12 +117,13 @@ def fetch_matching_rules(
             matched.append(row)
         elif cat == "out_of_pocket_demand" and any(k in q_lower for k in ("cash", "pay", "money", "charge", "out-of-pocket", "extort")):
             matched.append(row)
-        elif cat == "missing_documents" and any(k in q_lower for k in ("document", "discharge", "missing", "paper")):
+        elif cat == "missing_documents" and has_claim_context and any(k in q_lower for k in ("document", "discharge", "missing", "paper")):
             matched.append(row)
         elif cat == "grievance_appeal" and any(k in q_lower for k in ("appeal", "reopen", "sgno", "grc", "escalat")):
             matched.append(row)
-        elif cat == "grievance_redressal" and any(k in q_lower for k in ("grievance", "complaint", "rejected", "dgno", "cgrms", "deadline")):
+        elif cat == "grievance_redressal" and any(k in q_lower for k in ("grievance", "complaint", "rejected", "dgno", "cgrms")):
             matched.append(row)
 
     return matched
+
 

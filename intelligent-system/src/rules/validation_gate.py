@@ -19,7 +19,10 @@ def apply_validation_gate(
 
     overrode_deadlines = False
     blocked_ungrounded = False
-    updates: dict[str, Any] = {"citations": valid_citations}
+    updates: dict[str, Any] = {
+        "phase": "phase_2_deterministic_gate",
+        "citations": valid_citations,
+    }
 
     # Case 1: No valid PDF citations AND no deterministic rules -> hard block
     if not valid_citations and not matched_rules:

@@ -183,7 +183,7 @@ def main() -> None:
         st.subheader("Claim Context (Optional)")
         user_role = st.selectbox(
             "Who is asking?",
-            options=["beneficiary", "hospital_coordinator", "pmam", "sha_official"],
+            options=["beneficiary", "assistor", "pmam", "sha_official"],
             index=0,
         )
         rejection_code = st.text_input(
