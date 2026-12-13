@@ -22,26 +22,48 @@ CODE_TAG_RE = re.compile(
     re.IGNORECASE,
 )
 
+import re
+
+DOT_LEADER_RE = re.compile(r"\.{4,}")
+
+
+def is_toc_or_noise_chunk(text: str) -> bool:
+    """Return True for Table of Contents or index-like chunks that hurt retrieval."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if not lines:
+        return True
+
+    dot_leader_lines = sum(1 for line in lines if DOT_LEADER_RE.search(line))
+    if dot_leader_lines >= 3 or (dot_leader_lines / len(lines)) >= 0.3:
+        return True
+
+    if "table of contents" in text.lower() and len(lines) >= 4:
+        return True
+
+    return False
 
 def clean_text(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()##Replace muiltiple shitespace in the text with a single space...
 
 
 def split_with_overlap(text: str, size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) -> list[str]:
+    text = text.strip()
+    if not text:
+        return []
     if len(text) <= size:
-        return [text] if text else []
+        return [] if is_toc_or_noise_chunk(text) else [text]
 
     chunks = []
     start = 0
     while start < len(text):
         end = start + size
-        chunks.append(text[start:end].strip())
+        chunk_text = text[start:end].strip()
+        if chunk_text and not is_toc_or_noise_chunk(chunk_text):
+            chunks.append(chunk_text)
         if end >= len(text):
             break
-        start = max(end - overlap, start + 1)##This ensures that the next chunk starts after the overlap, but also prevents sinfinite loop..
-        ##Basically does overlap....
+        start = max(end - overlap, start + 1)
     return chunks
-
 
 def extract_metadata_tags(text: str, title: str) -> dict:
     clauses = CLAUSE_RE.findall(text)
