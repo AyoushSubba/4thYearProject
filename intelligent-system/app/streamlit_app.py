@@ -7,14 +7,12 @@ from typing import Any
 
 import streamlit as st
 
-# Ensure project root is on sys.path when launched via `streamlit run app/streamlit_app.py`
 ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from src.rag.contracts import ClaimQuery, RejectionExplanation
 from src.rag.workflow import Phase1RAGWorkflow
-
 
 st.set_page_config(
     page_title="AB-PMJAY Claim Rejection & Grievance Assistant",
@@ -24,8 +22,8 @@ st.set_page_config(
 
 
 @st.cache_resource(show_spinner="Starting PostgreSQL retriever and loading embedding model...")
-def get_workflow() -> PMJAYWorkflow:
-    return PMJAYWorkflow()
+def get_workflow() -> Phase1RAGWorkflow:
+    return Phase1RAGWorkflow()
 
 
 def _clean_title(title: str) -> str:
@@ -52,15 +50,11 @@ def _build_followup_query(user_text: str, messages: list[dict[str, Any]]) -> str
     return f"{history_prefix} | Follow-up: {user_text}"
 
 
-def render_citations(citations: list[Any], trace: dict[str, Any] | None = None) -> None:
+def render_citations(citations: list[Any], chunks: list[dict[str, Any]] | None = None) -> None:
     if not citations:
         return
 
-    retrieved = []
-    if trace:
-        retrieved = trace.get("chunks") or trace.get("retrieved_chunks") or []
-    chunk_map = {c.get("chunk_id"): c for c in retrieved if isinstance(c, dict)}
-
+    chunk_map = {c.get("chunk_id"): c for c in (chunks or []) if isinstance(c, dict)}
     st.markdown(f"**Grounded Policy Citations ({len(citations)})**")
 
     for idx, cit in enumerate(citations, start=1):
@@ -80,7 +74,7 @@ def render_citations(citations: list[Any], trace: dict[str, Any] | None = None) 
             if excerpt:
                 st.markdown(f"> {excerpt.strip()}")
             else:
-                st.caption("Excerpt unavailable in trace.")
+                st.caption("Excerpt unavailable (add `run_with_evidence` to `workflow.py` to display excerpts).")
 
             footer_parts = [f"Status: {cit.status or 'current'}", f"Ref: `{cit.chunk_id}`"]
             url = matched_chunk.get("url")
@@ -92,7 +86,8 @@ def render_citations(citations: list[Any], trace: dict[str, Any] | None = None) 
 
 def render_assistant_response(
     resp: RejectionExplanation,
-    trace: dict[str, Any] | None = None,
+    trace: Any = None,
+    chunks: list[dict[str, Any]] | None = None,
 ) -> None:
     if resp.status == "insufficient_context":
         st.warning("Insufficient policy evidence in the current index to give a definitive rule.")
@@ -112,11 +107,12 @@ def render_assistant_response(
     if resp.beneficiary_protection_note:
         st.info(f"**Beneficiary Protection:** {resp.beneficiary_protection_note}")
 
-    render_citations(resp.citations, trace)
+    render_citations(resp.citations, chunks)
 
-    if trace:
+    if trace is not None:
+        trace_dict = trace.model_dump() if hasattr(trace, "model_dump") else trace
         with st.expander("Observability Trace", expanded=False):
-            st.json(trace)
+            st.json(trace_dict)
 
 
 def main() -> None:
@@ -189,7 +185,7 @@ def main() -> None:
             if msg["role"] == "user":
                 st.write(msg["content"])
             else:
-                render_assistant_response(msg["response"], msg.get("trace"))
+                render_assistant_response(msg["response"], msg.get("trace"), msg.get("chunks"))
 
     chat_input = st.chat_input("Ask about your claim rejection or a follow-up question...")
     user_prompt = chat_input or st.session_state.pending_prompt
@@ -214,12 +210,17 @@ def main() -> None:
 
     with st.chat_message("assistant"):
         with st.spinner("Searching AB-PMJAY policy corpus and generating grounded answer..."):
-            resp, trace = workflow.run(claim_query)
-        render_assistant_response(resp, trace)
+            if hasattr(workflow, "run_with_evidence"):
+                resp, trace, chunks = workflow.run_with_evidence(claim_query)
+            else:
+                resp, trace = workflow.run(claim_query)
+                chunks = []
+        render_assistant_response(resp, trace, chunks)
 
     st.session_state.messages.append(
-        {"role": "assistant", "response": resp, "trace": trace}
+        {"role": "assistant", "response": resp, "trace": trace, "chunks": chunks}
     )
+
 
 
 if __name__ == "__main__":
