@@ -12,7 +12,8 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from src.rag.contracts import ClaimQuery, RejectionExplanation
-from src.rag.workflow import Phase1RAGWorkflow
+#from src.rag.workflow import Phase1RAGWorkflow
+from src.rag.workflow_phase2 import Phase2RAGWorkflow
 
 st.set_page_config(
     page_title="AB-PMJAY Claim Rejection & Grievance Assistant",
@@ -22,8 +23,9 @@ st.set_page_config(
 
 
 @st.cache_resource(show_spinner="Starting PostgreSQL retriever and loading embedding model...")
-def get_workflow() -> Phase1RAGWorkflow:
-    return Phase1RAGWorkflow()
+def get_workflow() -> Phase2RAGWorkflow:
+    return Phase2RAGWorkflow()
+
 
 
 def _clean_title(title: str) -> str:
