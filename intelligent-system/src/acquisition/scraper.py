@@ -11,6 +11,40 @@ from src.utils.hash_utils import calculate_url_id
 
 SOURCE_URLS = [
     "https://ayushmanbharat.haryana.gov.in/policy-guidelines/",
+    "https://hem.nha.gov.in/",
+]
+
+DIRECT_PDF_URLS = [
+    {
+        "title": "AB-PMJAY Grievance Redressal Guidelines (NHA)",
+        "url": "https://hem.nha.gov.in/GrievanceRedressal.pdf",
+        "source": "https://hem.nha.gov.in/",
+    },
+    {
+        "title": "National Health Benefit Package (HBP 2.2) User Guidelines (NHA)",
+        "url": "https://hem.nha.gov.in/HBP.pdf",
+        "source": "https://hem.nha.gov.in/",
+    },
+    {
+        "title": "AB-PMJAY Document & Claims SOP (NHA)",
+        "url": "https://hem.nha.gov.in/DocumentSOP.pdf",
+        "source": "https://hem.nha.gov.in/",
+    },
+    {
+        "title": "AB-PMJAY Anti-Fraud Guidelines (NHA)",
+        "url": "https://hem.nha.gov.in/AntiFraudGuidelines.pdf",
+        "source": "https://hem.nha.gov.in/",
+    },
+    {
+        "title": "AB-PMJAY Beneficiary Identification Guidelines (NHA)",
+        "url": "https://hem.nha.gov.in/BeneficiaryIdentification.pdf",
+        "source": "https://hem.nha.gov.in/",
+    },
+    {
+        "title": "NHA Claim Adjudication FAQs",
+        "url": "https://cdnbbsr.s3waas.gov.in/s3169779d3852b32ce8b1a1724dbf5217d/uploads/2024/09/20240925185541293.pdf",
+        "source": "https://nha.gov.in/",
+    },
 ]
 
 META_DIR = Path("data/metadata")
@@ -30,7 +64,7 @@ def extract_pdf_links(html: str, base_url: str) -> list[dict]:
     soup = BeautifulSoup(html, "lxml")
     documents = []
 
-    for link in soup.find_all("a", href=True):##Finds only <a> tags which has href attribute....
+    for link in soup.find_all("a", href=True):
         full_url = urljoin(base_url, link["href"])
         parsed = urlparse(full_url)
 
@@ -49,7 +83,7 @@ def extract_pdf_links(html: str, base_url: str) -> list[dict]:
 
 
 def deduplicate(docs: list[dict]) -> list[dict]:
-    by_id: dict[str, dict] = {}##to Store the unique ids ..
+    by_id: dict[str, dict] = {}
     for item in docs:
         url = item["url"]
         doc_id = calculate_url_id(url)
@@ -63,7 +97,7 @@ def deduplicate(docs: list[dict]) -> list[dict]:
                 "source": item.get("source"),
                 "title_variants": [title],
             }
-        elif title not in by_id[doc_id]["title_variants"]:##yedi same document ho tara title motai arkoi ho vane , title variants ma halxa!!!..
+        elif title not in by_id[doc_id]["title_variants"]:
             by_id[doc_id]["title_variants"].append(title)
 
     return list(by_id.values())
@@ -73,12 +107,25 @@ def run_scraper() -> None:
     print("Starting PM-JAY document scraper...")
     all_documents: list[dict] = []
 
+    for item in DIRECT_PDF_URLS:
+        all_documents.append(
+            {
+                "title": item["title"],
+                "url": item["url"],
+                "source": item["source"],
+                "file_type": "pdf",
+            }
+        )
+
     for url in SOURCE_URLS:
         print(f"Fetching: {url}")
-        html = fetch_page(url)
-        docs = extract_pdf_links(html, url)
-        print(f"  Found {len(docs)} PDF links.")
-        all_documents.extend(docs)
+        try:
+            html = fetch_page(url)
+            docs = extract_pdf_links(html, url)
+            print(f"  Found {len(docs)} PDF links.")
+            all_documents.extend(docs)
+        except Exception as exc:
+            print(f"  WARNING: Failed to scrape {url}: {exc}")
 
     unique_docs = deduplicate(all_documents)
 
@@ -105,4 +152,3 @@ def run_scraper() -> None:
 
 if __name__ == "__main__":
     run_scraper()
-    
