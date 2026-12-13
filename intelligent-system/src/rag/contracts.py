@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import re
 from typing import Literal, Optional
-from pydantic import BaseModel, Field,field_validator
+from pydantic import BaseModel, Field, field_validator
 
 
 class ClaimQuery(BaseModel):
@@ -16,9 +17,22 @@ class Citation(BaseModel):
     chunk_id: str
     source_title: str
     page_number: Optional[int] = None
-    clause_id: str
+    clause_id: str = "General"
     effective_date: Optional[str] = None
-    status: Literal["current", "superseded"]
+    status: Literal["current", "superseded"] = "current"
+
+    @field_validator("page_number", mode="before")
+    @classmethod
+    def parse_page_number(cls, v: object) -> Optional[int]:
+        if v is None or isinstance(v, int):
+            return v
+        digits = re.search(r"\d+", str(v))
+        return int(digits.group()) if digits else None
+
+    @field_validator("clause_id", mode="before")
+    @classmethod
+    def coerce_clause_id(cls, v: object) -> str:
+        return str(v).strip() if v is not None and str(v).strip() else "General"
 
 
 class RejectionExplanation(BaseModel):
@@ -30,12 +44,23 @@ class RejectionExplanation(BaseModel):
     beneficiary_protection_note: str = "Not specified in retrieved evidence."
     citations: list[Citation] = Field(default_factory=list)
 
+    @field_validator("status", mode="before")
+    @classmethod
+    def normalize_status(cls, v: object) -> str:
+        val = str(v or "").strip().lower()
+        if val in {"answered", "success", "ok", "valid"}:
+            return "answered"
+        if "insufficient" in val or val in {"abstain", "not_found", "error"}:
+            return "insufficient_context"
+        return val
+
     @field_validator("deadline_guidance", "beneficiary_protection_note", mode="before")
     @classmethod
     def coerce_none_to_default(cls, v: object) -> str:
         if v is None or (isinstance(v, str) and not v.strip()):
             return "Not specified in retrieved evidence."
         return str(v)
+
 
 class TraceRecord(BaseModel):
     query: str

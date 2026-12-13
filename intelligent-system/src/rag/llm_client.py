@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from abc import ABC, abstractmethod
 from typing import Any
 
@@ -9,7 +10,7 @@ from dotenv import load_dotenv
 
 from src.rag.contracts import ClaimQuery, Citation, RejectionExplanation
 
-load_dotenv()  # Automatically loads .env from project root
+load_dotenv(override=True)
 
 
 class LLMClient(ABC):
@@ -22,30 +23,30 @@ class LLMClient(ABC):
         """Generate a structured explanation and return token usage."""
 
 
+
 class OpenAICompatibleLLM(LLMClient):
     def __init__(self) -> None:
-        if os.getenv("LLM_API_KEY"):
-            self.api_key = os.getenv("LLM_API_KEY", "")
-            self.base_url = os.getenv(
-                "LLM_BASE_URL",
-                "https://generativelanguage.googleapis.com/v1beta/openai/",
-            )
-            self.model_name = os.getenv("LLM_MODEL", "gemini-2.5-flash")
-        elif os.getenv("GEMINI_API_KEY"):
-            self.api_key = os.getenv("GEMINI_API_KEY", "")
-            self.base_url = "https://generativelanguage.googleapis.com/v1beta/openai/"
-            self.model_name = os.getenv("LLM_MODEL", "gemini-2.5-flash")
-        elif os.getenv("GROQ_API_KEY"):
-            self.api_key = os.getenv("GROQ_API_KEY", "")
-            self.base_url = "https://api.groq.com/openai/v1"
-            self.model_name = os.getenv("LLM_MODEL", "llama-3.3-70b-versatile")
-        else:
-            raise ValueError("No API key found in .env or environment.")
+        self.base_url = os.getenv(
+            "LLM_BASE_URL",
+            "https://api.groq.com/openai/v1",
+        )
+        self.model_name = os.getenv("LLM_MODEL", "openai/gpt-oss-120b")
 
+        if "groq.com" in self.base_url and os.getenv("GROQ_API_KEY"):
+            self.api_key = os.getenv("GROQ_API_KEY", "")
+        elif "generativelanguage.googleapis.com" in self.base_url and os.getenv("GEMINI_API_KEY"):
+            self.api_key = os.getenv("GEMINI_API_KEY", "")
+        else:
+            self.api_key = os.getenv("LLM_API_KEY") or os.getenv("GROQ_API_KEY") or os.getenv("GEMINI_API_KEY") or ""
+
+        if not self.api_key:
+            raise ValueError("No matching API key found in .env or environment.")
+
+        
     def generate(
         self, claim_query: ClaimQuery, chunks: list[dict[str, Any]]
     ) -> tuple[RejectionExplanation, dict[str, int]]:
-        from openai import OpenAI
+        from openai import InternalServerError, OpenAI, RateLimitError
 
         client = OpenAI(base_url=self.base_url, api_key=self.api_key)
         evidence = "\n\n".join(
@@ -58,9 +59,9 @@ class OpenAICompatibleLLM(LLMClient):
             "You are an AB-PMJAY Claim Rejection & Grievance Assistant. "
             "Answer ONLY using the retrieved evidence below. Never invent appeal rights or deadlines. "
             "If evidence is missing or ambiguous, set status='insufficient_context' and explain what is needed. "
-            "Return valid JSON matching keys: status, explanation, suggested_next_step, "
-            "deadline_guidance, beneficiary_protection_note, citations "
-            "(list of {chunk_id, source_title, page_number, clause_id, effective_date, status})."
+            "Return valid JSON matching keys: status ('answered' or 'insufficient_context'), explanation, "
+            "suggested_next_step, deadline_guidance, beneficiary_protection_note, citations "
+            "(list of {chunk_id, source_title, page_number (integer), clause_id, effective_date, status})."
         )
         user_prompt = (
             f"Role: {claim_query.user_role}\n"
@@ -71,15 +72,24 @@ class OpenAICompatibleLLM(LLMClient):
             f"Evidence:\n{evidence or 'NONE'}"
         )
 
-        resp = client.chat.completions.create(
-            model=self.model_name,
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt},
-            ],
-            response_format={"type": "json_object"},
-            temperature=0.0,
-        )
+        resp = None
+        for attempt in range(4):
+            try:
+                resp = client.chat.completions.create(
+                    model=self.model_name,
+                    messages=[
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": user_prompt},
+                    ],
+                    response_format={"type": "json_object"},
+                    temperature=0.0,
+                )
+                break
+            except (InternalServerError, RateLimitError):
+                if attempt == 3:
+                    raise
+                time.sleep(2 ** (attempt + 1))
+
         data = json.loads(resp.choices[0].message.content or "{}")
         usage = {
             "prompt_tokens": getattr(resp.usage, "prompt_tokens", 0) or 0,
