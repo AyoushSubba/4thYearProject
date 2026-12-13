@@ -1,0 +1,140 @@
+from __future__ import annotations
+
+import json
+import os
+from abc import ABC, abstractmethod
+from typing import Any
+
+from dotenv import load_dotenv
+
+from src.rag.contracts import ClaimQuery, Citation, RejectionExplanation
+
+load_dotenv()  # Automatically loads .env from project root
+
+
+class LLMClient(ABC):
+    model_name: str
+
+    @abstractmethod
+    def generate(
+        self, claim_query: ClaimQuery, chunks: list[dict[str, Any]]
+    ) -> tuple[RejectionExplanation, dict[str, int]]:
+        """Generate a structured explanation and return token usage."""
+
+
+class OpenAICompatibleLLM(LLMClient):
+    def __init__(self) -> None:
+        if os.getenv("LLM_API_KEY"):
+            self.api_key = os.getenv("LLM_API_KEY", "")
+            self.base_url = os.getenv(
+                "LLM_BASE_URL",
+                "https://generativelanguage.googleapis.com/v1beta/openai/",
+            )
+            self.model_name = os.getenv("LLM_MODEL", "gemini-2.5-flash")
+        elif os.getenv("GEMINI_API_KEY"):
+            self.api_key = os.getenv("GEMINI_API_KEY", "")
+            self.base_url = "https://generativelanguage.googleapis.com/v1beta/openai/"
+            self.model_name = os.getenv("LLM_MODEL", "gemini-2.5-flash")
+        elif os.getenv("GROQ_API_KEY"):
+            self.api_key = os.getenv("GROQ_API_KEY", "")
+            self.base_url = "https://api.groq.com/openai/v1"
+            self.model_name = os.getenv("LLM_MODEL", "llama-3.3-70b-versatile")
+        else:
+            raise ValueError("No API key found in .env or environment.")
+
+    def generate(
+        self, claim_query: ClaimQuery, chunks: list[dict[str, Any]]
+    ) -> tuple[RejectionExplanation, dict[str, int]]:
+        from openai import OpenAI
+
+        client = OpenAI(base_url=self.base_url, api_key=self.api_key)
+        evidence = "\n\n".join(
+            f"[{c['chunk_id']} | {c['source_title']} | p.{c.get('page_number')} | "
+            f"{c.get('clause_id')} | date={c.get('effective_date')} | status={c.get('status')}]\n{c['content']}"
+            for c in chunks
+        )
+
+        system_prompt = (
+            "You are an AB-PMJAY Claim Rejection & Grievance Assistant. "
+            "Answer ONLY using the retrieved evidence below. Never invent appeal rights or deadlines. "
+            "If evidence is missing or ambiguous, set status='insufficient_context' and explain what is needed. "
+            "Return valid JSON matching keys: status, explanation, suggested_next_step, "
+            "deadline_guidance, beneficiary_protection_note, citations "
+            "(list of {chunk_id, source_title, page_number, clause_id, effective_date, status})."
+        )
+        user_prompt = (
+            f"Role: {claim_query.user_role}\n"
+            f"Rejection code: {claim_query.rejection_code}\n"
+            f"Hospital type: {claim_query.hospital_type}\n"
+            f"Days since rejection: {claim_query.days_since_rejection}\n"
+            f"Question: {claim_query.query}\n\n"
+            f"Evidence:\n{evidence or 'NONE'}"
+        )
+
+        resp = client.chat.completions.create(
+            model=self.model_name,
+            messages=[
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            response_format={"type": "json_object"},
+            temperature=0.0,
+        )
+        data = json.loads(resp.choices[0].message.content or "{}")
+        usage = {
+            "prompt_tokens": getattr(resp.usage, "prompt_tokens", 0) or 0,
+            "completion_tokens": getattr(resp.usage, "completion_tokens", 0) or 0,
+            "total_tokens": getattr(resp.usage, "total_tokens", 0) or 0,
+        }
+        return RejectionExplanation(**data), usage
+
+
+class OfflineFallbackLLM(LLMClient):
+    def __init__(self) -> None:
+        self.model_name = "offline-fallback"
+
+    def generate(
+        self, claim_query: ClaimQuery, chunks: list[dict[str, Any]]
+    ) -> tuple[RejectionExplanation, dict[str, int]]:
+        if not chunks:
+            return (
+                RejectionExplanation(
+                    status="insufficient_context",
+                    explanation="No matching policy clauses were retrieved for this query.",
+                    suggested_next_step="Ask the hospital PMAM for the exact rejection code or call 14555.",
+                    deadline_guidance="Cannot determine deadline without matching policy evidence.",
+                    beneficiary_protection_note="Empanelled hospitals cannot charge eligible beneficiaries for covered packages.",
+                    citations=[],
+                ),
+                {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+            )
+
+        top = chunks[0]
+        citations = [
+            Citation(
+                chunk_id=c["chunk_id"],
+                source_title=c["source_title"],
+                page_number=c.get("page_number"),
+                clause_id=c.get("clause_id", "General"),
+                effective_date=c.get("effective_date"),
+                status=c.get("status", "current"),
+            )
+            for c in chunks
+        ]
+        return (
+            RejectionExplanation(
+                status="answered",
+                explanation=f"From {top['source_title']} (p.{top.get('page_number')}): {top['content'][:400]}",
+                suggested_next_step="Coordinate with the hospital PMAM/MEDCO or escalate via 14555 / CGRMS if cash is demanded.",
+                deadline_guidance="Check the exact timeline in the cited clause.",
+                beneficiary_protection_note="Beneficiary liability is zero for covered AB-PMJAY packages.",
+                citations=citations,
+            ),
+            {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+        )
+
+
+def build_llm() -> LLMClient:
+    if os.getenv("LLM_API_KEY") or os.getenv("GEMINI_API_KEY") or os.getenv("GROQ_API_KEY"):
+        return OpenAICompatibleLLM()
+    return OfflineFallbackLLM()

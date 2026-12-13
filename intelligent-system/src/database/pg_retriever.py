@@ -11,6 +11,7 @@ import psycopg
 from fastembed import TextEmbedding
 from pgvector.psycopg import register_vector
 
+EMBED_CACHE_DIR = Path.home() / ".fastembed_cache"
 SCHEMA_FILE = Path("src/database/schema.sql")
 CHUNKS_FILE = Path("data/processed/chunks.jsonl")
 PGDATA_DIR = Path.home() / ".pmjay_pgdata"
@@ -30,7 +31,18 @@ class PostgresHybridRetriever:
             atexit.register(self._shutdown_server)
             self.dsn = self._pg_server.get_uri()
 
-        self.model = TextEmbedding(model_name=model_name)
+        EMBED_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        try:
+            self.model = TextEmbedding(
+                model_name=model_name,
+                cache_dir=str(EMBED_CACHE_DIR),
+                local_files_only=True,
+            )
+        except Exception:
+            self.model = TextEmbedding(
+                model_name=model_name,
+                cache_dir=str(EMBED_CACHE_DIR),
+            )
 
     def _shutdown_server(self) -> None:
         if self._pg_server is not None:
