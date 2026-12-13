@@ -28,6 +28,12 @@ class Phase1RAGWorkflow:
         self.llm = llm or build_llm()
         self.graph = self._build_graph()
 
+    def run_with_evidence(
+        self, claim_query: ClaimQuery
+    ) -> tuple[RejectionExplanation, TraceRecord, list[dict[str, Any]]]:
+        result = self.graph.invoke({"claim_query": claim_query})
+        return result["response"], result["trace"], result.get("retrieved_chunks", [])
+    
     def _retrieve_node(self, state: RAGState) -> RAGState:
         cq = state["claim_query"]
         chunks = self.retriever.search(
@@ -72,7 +78,7 @@ class Phase1RAGWorkflow:
 if __name__ == "__main__":
     wf = Phase1RAGWorkflow()
     sample = ClaimQuery(
-        query="Lata",
+        query="Our claim was rejected due to missing documents and the hospital is asking the patient to pay. What should we do?",
         user_role="beneficiary",
     )
     resp, trace = wf.run(sample)

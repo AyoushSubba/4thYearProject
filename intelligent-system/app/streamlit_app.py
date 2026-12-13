@@ -1,16 +1,20 @@
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
+from typing import Any
 
 import streamlit as st
 
-ROOT = Path(__file__).resolve().parent.parent
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+# Ensure project root is on sys.path when launched via `streamlit run app/streamlit_app.py`
+ROOT_DIR = Path(__file__).resolve().parent.parent
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
 
-from src.rag.contracts import ClaimQuery
+from src.rag.contracts import ClaimQuery, RejectionExplanation
 from src.rag.workflow import Phase1RAGWorkflow
+
 
 st.set_page_config(
     page_title="AB-PMJAY Claim Rejection & Grievance Assistant",
@@ -18,138 +22,205 @@ st.set_page_config(
     layout="wide",
 )
 
-SAMPLE_PROMPTS = {
-    "Hospital demanding cash": "Our claim was rejected and the hospital is demanding Rs 25,000 cash. What is the grievance process?",
-    "Pre-auth rejected": "What happens if a pre-authorisation request is rejected or delayed during hospitalisation?",
-    "Insufficient info test": "My claim was rejected yesterday. Tell me the exact deadline.",
-}
+
+@st.cache_resource(show_spinner="Starting PostgreSQL retriever and loading embedding model...")
+def get_workflow() -> PMJAYWorkflow:
+    return PMJAYWorkflow()
 
 
-@st.cache_resource
-def load_system() -> tuple[Phase1RAGWorkflow, int]:
-    wf = Phase1RAGWorkflow()
-    with wf.retriever._connect() as conn:
-        chunk_count = conn.execute("SELECT COUNT(*) FROM policy_chunks").fetchone()[0]
-    return wf, int(chunk_count)
+def _clean_title(title: str) -> str:
+    title = re.sub(r"\s*\(PDF[^)]*\)", "", title, flags=re.IGNORECASE)
+    title = re.sub(r"\bDownload\b", "", title, flags=re.IGNORECASE)
+    return re.sub(r"\s{2,}", " ", title).strip(" -–|") or "Policy Document"
 
 
-wf, chunk_count = load_system()
-
-if "messages" not in st.session_state:
-    st.session_state.messages = []
-
-# --- Sidebar: Case Context & Controls ---
-with st.sidebar:
-    st.header("System Status")
-    st.markdown("**Phase:** `Phase 1 (Plain RAG)`")
-    st.markdown(f"**LLM:** `{wf.llm.model_name}`")
-    st.markdown("**Vector DB:** `PostgreSQL + pgvector`")
-    st.markdown(f"**Indexed Chunks:** `{chunk_count:,}`")
-
-    st.divider()
-    st.subheader("Claim Context (Optional)")
-    user_role = st.selectbox("Who is asking?", ["beneficiary", "assistor"])
-    rejection_code = st.text_input("Rejection / Error Code", placeholder="e.g., REJ-DOC-01")
-    hospital_type = st.selectbox(
-        "Hospital Type",
-        [None, "private", "public"],
-        format_func=lambda x: "Unspecified" if x is None else x.capitalize(),
-    )
-    days_elapsed = st.number_input("Days Since Rejection", min_value=0, max_value=365, value=3)
-
-    st.divider()
-    st.subheader("Quick Demo Questions")
-    demo_prompt = None
-    for label, text in SAMPLE_PROMPTS.items():
-        if st.button(label, use_container_width=True):
-            demo_prompt = text
-
-    if st.button("Clear Conversation", type="secondary", use_container_width=True):
-        st.session_state.messages = []
-        st.rerun()
-
-# --- Header ---
-st.title("AB-PMJAY Claim Rejection & Grievance Assistant")
-st.caption("Ask about a rejected claim, then ask follow-up questions about deadlines, appeals, or next steps.")
+def _format_clause(clause_id: str | None) -> str | None:
+    if not clause_id:
+        return None
+    cleaned = clause_id.strip()
+    if len(cleaned) <= 1 and cleaned.isalpha():
+        return None
+    return cleaned
 
 
-def render_assistant_card(resp, trace) -> None:
-    if resp.status == "answered":
-        st.success("Status: **Answered from Retrieved Policy Evidence**")
-    else:
-        st.warning("Status: **Insufficient Context** — Abstaining rather than guessing unsupported rules")
+def _build_followup_query(user_text: str, messages: list[dict[str, Any]]) -> str:
+    """Include recent user turns so follow-up pronouns retrieve the right policy chunks."""
+    prior_user_turns = [m["content"] for m in messages if m["role"] == "user"][-2:]
+    if not prior_user_turns:
+        return user_text
+    history_prefix = " | ".join(prior_user_turns)
+    return f"{history_prefix} | Follow-up: {user_text}"
 
-    m1, m2, m3 = st.columns(3)
-    m1.metric("Latency", f"{trace.latency_ms:.0f} ms")
-    m2.metric("Total Tokens", f"{trace.total_tokens:,}")
-    m3.metric("Citations", len(resp.citations))
 
-    col_a, col_b = st.columns(2)
-    with col_a:
-        with st.container(border=True):
-            st.markdown("**Why It Was Rejected**")
-            st.write(resp.explanation)
+def render_citations(citations: list[Any], trace: dict[str, Any] | None = None) -> None:
+    if not citations:
+        return
+
+    retrieved = []
+    if trace:
+        retrieved = trace.get("chunks") or trace.get("retrieved_chunks") or []
+    chunk_map = {c.get("chunk_id"): c for c in retrieved if isinstance(c, dict)}
+
+    st.markdown(f"**Grounded Policy Citations ({len(citations)})**")
+
+    for idx, cit in enumerate(citations, start=1):
+        title = _clean_title(cit.source_title)
+        clause = _format_clause(cit.clause_id)
+        meta_parts = [f"Page {cit.page_number}"]
+        if clause:
+            meta_parts.append(f"Clause {clause}")
+        if cit.effective_date and str(cit.effective_date).lower() not in {"none", "unknown"}:
+            meta_parts.append(f"Effective {cit.effective_date}")
+
+        header = f"[{idx}] {title} — {' · '.join(meta_parts)}"
+        matched_chunk = chunk_map.get(cit.chunk_id, {})
+
+        with st.expander(header, expanded=False):
+            excerpt = matched_chunk.get("content")
+            if excerpt:
+                st.markdown(f"> {excerpt.strip()}")
+            else:
+                st.caption("Excerpt unavailable in trace.")
+
+            footer_parts = [f"Status: {cit.status or 'current'}", f"Ref: `{cit.chunk_id}`"]
+            url = matched_chunk.get("url")
+            if url:
+                st.markdown(f"[Open source PDF]({url})  \n" + " · ".join(footer_parts))
+            else:
+                st.caption(" · ".join(footer_parts))
+
+
+def render_assistant_response(
+    resp: RejectionExplanation,
+    trace: dict[str, Any] | None = None,
+) -> None:
+    if resp.status == "insufficient_context":
+        st.warning("Insufficient policy evidence in the current index to give a definitive rule.")
+
+    st.markdown(resp.explanation)
+
+    col1, col2 = st.columns(2)
+    with col1:
         with st.container(border=True):
             st.markdown("**Applicable Deadlines**")
             st.write(resp.deadline_guidance)
-
-    with col_b:
+    with col2:
         with st.container(border=True):
             st.markdown("**Suggested Next Step**")
             st.write(resp.suggested_next_step)
+
+    if resp.beneficiary_protection_note:
         st.info(f"**Beneficiary Protection:** {resp.beneficiary_protection_note}")
 
-    st.markdown(f"**Grounded Policy Citations ({len(resp.citations)})**")
-    if resp.citations:
-        for i, cit in enumerate(resp.citations, start=1):
-            badge = "🟢 current" if cit.status == "current" else "🟠 superseded"
-            page_str = f"Page {cit.page_number}" if cit.page_number else "Page N/A"
-            with st.container(border=True):
-                st.markdown(f"**[{i}] {cit.source_title}**")
-                st.caption(f"{page_str}  |  Clause: `{cit.clause_id}`  |  ID: `{cit.chunk_id}`  |  {badge}")
-    else:
-        st.caption("No policy citations were attached for this response.")
+    render_citations(resp.citations, trace)
 
-    with st.expander("Observability Trace"):
-        st.json(trace.model_dump())
+    if trace:
+        with st.expander("Observability Trace", expanded=False):
+            st.json(trace)
 
 
-# --- Render Chat History ---
-for msg in st.session_state.messages:
-    with st.chat_message(msg["role"]):
-        if msg["role"] == "user":
-            st.write(msg["content"])
-        else:
-            render_assistant_card(msg["response"], msg["trace"])
+def main() -> None:
+    st.title("AB-PMJAY Claim Rejection & Grievance Assistant")
+    st.caption("Grounded policy explanations, valid recourse steps, and citations from AB-PMJAY documents.")
 
-# --- Handle New Input or Follow-Up ---
-user_input = st.chat_input("Ask about your claim rejection or a follow-up question...") or demo_prompt
+    workflow = get_workflow()
 
-if user_input:
-    st.session_state.messages.append({"role": "user", "content": user_input})
+    if "messages" not in st.session_state:
+        st.session_state.messages = []
+    if "pending_prompt" not in st.session_state:
+        st.session_state.pending_prompt = None
+
+    with st.sidebar:
+        st.subheader("System Status")
+        retriever = getattr(workflow, "retriever", None)
+        if retriever and hasattr(retriever, "count_chunks"):
+            try:
+                st.metric("Indexed Chunks", f"{retriever.count_chunks():,}")
+            except Exception:
+                pass
+
+        st.divider()
+        st.subheader("Claim Context (Optional)")
+        user_role = st.selectbox(
+            "Who is asking?",
+            options=["beneficiary", "hospital_coordinator", "pmam", "sha_official"],
+            index=0,
+        )
+        rejection_code = st.text_input(
+            "Rejection / Error Code",
+            placeholder="e.g. REJ DOC 01",
+        ).strip() or None
+        hospital_type = st.selectbox(
+            "Hospital Type",
+            options=["Unspecified", "Public", "Private"],
+            index=0,
+        )
+        days_since_rejection = st.number_input(
+            "Days Since Rejection",
+            min_value=0,
+            max_value=3650,
+            value=3,
+            step=1,
+        )
+
+        st.divider()
+        st.subheader("Quick Demo Questions")
+        if st.button("Hospital demanding cash", use_container_width=True):
+            st.session_state.pending_prompt = (
+                "My AB-PMJAY claim was rejected and the hospital is demanding cash payment. "
+                "What protection and grievance recourse do I have?"
+            )
+        if st.button("Pre-auth rejected", use_container_width=True):
+            st.session_state.pending_prompt = (
+                "Our pre-authorisation request was delayed or rejected. "
+                "What are the deemed approval rules, reasons, and next steps?"
+            )
+        if st.button("Insufficient info test", use_container_width=True):
+            st.session_state.pending_prompt = (
+                "Can I appeal a rejected dental cosmetic implant claim under PM-JAY?"
+            )
+        if st.button("Clear Conversation", use_container_width=True):
+            st.session_state.messages = []
+            st.session_state.pending_prompt = None
+            st.rerun()
+
+    for msg in st.session_state.messages:
+        with st.chat_message(msg["role"]):
+            if msg["role"] == "user":
+                st.write(msg["content"])
+            else:
+                render_assistant_response(msg["response"], msg.get("trace"))
+
+    chat_input = st.chat_input("Ask about your claim rejection or a follow-up question...")
+    user_prompt = chat_input or st.session_state.pending_prompt
+    st.session_state.pending_prompt = None
+
+    if not user_prompt:
+        return
+
     with st.chat_message("user"):
-        st.write(user_input)
+        st.write(user_prompt)
 
-    # Contextualize follow-up using the most recent user turn so retrieval stays grounded
-    prior_user_msgs = [m["content"] for m in st.session_state.messages[:-1] if m["role"] == "user"]
-    if prior_user_msgs:
-        contextual_query = f"Previous question: {prior_user_msgs[-1]} | Follow-up: {user_input}"
-    else:
-        contextual_query = user_input
+    retrieval_query = _build_followup_query(user_prompt, st.session_state.messages)
+    st.session_state.messages.append({"role": "user", "content": user_prompt})
 
-    cq = ClaimQuery(
-        query=contextual_query,
+    claim_query = ClaimQuery(
+        query=retrieval_query,
         user_role=user_role,
-        rejection_code=rejection_code.strip() or None,
-        hospital_type=hospital_type,
-        days_since_rejection=int(days_elapsed),
+        rejection_code=rejection_code,
+        hospital_type=None if hospital_type == "Unspecified" else hospital_type.lower(),
+        days_since_rejection=int(days_since_rejection),
     )
 
     with st.chat_message("assistant"):
-        with st.spinner("Searching AB-PMJAY policy corpus..."):
-            resp, trace = wf.run(cq)
-        render_assistant_card(resp, trace)
+        with st.spinner("Searching AB-PMJAY policy corpus and generating grounded answer..."):
+            resp, trace = workflow.run(claim_query)
+        render_assistant_response(resp, trace)
 
     st.session_state.messages.append(
         {"role": "assistant", "response": resp, "trace": trace}
     )
+
+
+if __name__ == "__main__":
+    main()

@@ -42,6 +42,8 @@ def is_toc_or_noise_chunk(text: str) -> bool:
 
     return False
 
+
+
 def clean_text(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()##Replace muiltiple shitespace in the text with a single space...
 
