@@ -4,3 +4,8 @@ beautifulsoup4
 lxml
 python-dotenv
 pypdf
+embedded-postgres
+psycopg[binary]
+pgvector
+sentence-transformers
+torch
