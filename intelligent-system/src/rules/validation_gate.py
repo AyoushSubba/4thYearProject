@@ -1,0 +1,64 @@
+from __future__ import annotations
+
+from typing import Any
+
+from src.rag.contracts import RejectionExplanation
+from src.rules.deadline_calculator import DeadlineResult
+
+
+def apply_validation_gate(
+    response: RejectionExplanation,
+    retrieved_chunks: list[dict[str, Any]],
+    matched_rules: list[dict[str, Any]],
+    deadlines: list[DeadlineResult],
+) -> tuple[RejectionExplanation, dict[str, Any]]:
+    valid_ids = {c["chunk_id"] for c in retrieved_chunks if "chunk_id" in c}
+    original_count = len(response.citations)
+    valid_citations = [c for c in response.citations if c.chunk_id in valid_ids]
+    removed_count = original_count - len(valid_citations)
+
+    overrode_deadlines = False
+    blocked_ungrounded = False
+    updates: dict[str, Any] = {"citations": valid_citations}
+
+    # Case 1: No valid PDF citations AND no deterministic rules -> hard block
+    if not valid_citations and not matched_rules:
+        blocked_ungrounded = True
+        updates["status"] = "insufficient_context"
+        updates["deadline_guidance"] = (
+            "No verified AB-PMJAY rule or policy chunk supports a deadline for this query."
+        )
+        updates["suggested_next_step"] = (
+            "Contact the AB-PMJAY helpline (14555 / 1800-111-565) or your hospital PMAM "
+            "with your exact rejection code and discharge summary."
+        )
+    else:
+        # Case 2: Deterministic rules matched -> enforce exact deadline math & recourse
+        if matched_rules and deadlines:
+            overrode_deadlines = True
+            deadline_lines = [
+                f"- **{r['authority']}** (`{r['rule_id']}`): {dl.summary} "
+                f"[Source: {r['source_title']}, {r['clause_ref']}]"
+                for r, dl in zip(matched_rules, deadlines)
+            ]
+            updates["deadline_guidance"] = "\n".join(deadline_lines)
+
+            if response.status == "insufficient_context":
+                updates["status"] = "answered"
+                updates["suggested_next_step"] = "\n".join(
+                    f"- {r['allowed_recourse']} ({r['authority']})" for r in matched_rules
+                )
+
+            if not response.beneficiary_protection_note:
+                updates["beneficiary_protection_note"] = matched_rules[0]["protection_note"]
+
+    validated = response.model_copy(update=updates)
+    gate_report = {
+        "passed": not blocked_ungrounded and removed_count == 0,
+        "removed_invalid_citations": removed_count,
+        "deterministic_rules_applied": [r["rule_id"] for r in matched_rules],
+        "overrode_deadlines": overrode_deadlines,
+        "blocked_ungrounded": blocked_ungrounded,
+    }
+    return validated, gate_report
+
