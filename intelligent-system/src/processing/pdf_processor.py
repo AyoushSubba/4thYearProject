@@ -65,6 +65,7 @@ def split_with_overlap(text: str, size: int = CHUNK_SIZE, overlap: int = CHUNK_O
         start = max(end - overlap, start + 1)
     return chunks
 
+
 def extract_metadata_tags(text: str, title: str) -> dict:
     clauses = CLAUSE_RE.findall(text)
     dates = DATE_RE.findall(text) or DATE_RE.findall(title)

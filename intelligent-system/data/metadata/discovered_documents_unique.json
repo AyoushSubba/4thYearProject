@@ -1,5 +1,61 @@
 [
     {
+        "document_id": "b324616df02f9864102fffac",
+        "title": "AB-PMJAY Grievance Redressal Guidelines (NHA)",
+        "url": "https://hem.nha.gov.in/GrievanceRedressal.pdf",
+        "source": "https://hem.nha.gov.in/",
+        "title_variants": [
+            "AB-PMJAY Grievance Redressal Guidelines (NHA)"
+        ]
+    },
+    {
+        "document_id": "b641b75b8b0c0a31a56c1fc9",
+        "title": "National Health Benefit Package (HBP 2.2) User Guidelines (NHA)",
+        "url": "https://hem.nha.gov.in/HBP.pdf",
+        "source": "https://hem.nha.gov.in/",
+        "title_variants": [
+            "National Health Benefit Package (HBP 2.2) User Guidelines (NHA)"
+        ]
+    },
+    {
+        "document_id": "b78fbc1069b4b4d062d87162",
+        "title": "AB-PMJAY Document & Claims SOP (NHA)",
+        "url": "https://hem.nha.gov.in/DocumentSOP.pdf",
+        "source": "https://hem.nha.gov.in/",
+        "title_variants": [
+            "AB-PMJAY Document & Claims SOP (NHA)"
+        ]
+    },
+    {
+        "document_id": "1342055d89358979b044f469",
+        "title": "AB-PMJAY Anti-Fraud Guidelines (NHA)",
+        "url": "https://hem.nha.gov.in/AntiFraudGuidelines.pdf",
+        "source": "https://hem.nha.gov.in/",
+        "title_variants": [
+            "AB-PMJAY Anti-Fraud Guidelines (NHA)"
+        ]
+    },
+    {
+        "document_id": "4551d5573080f11e13da3d04",
+        "title": "AB-PMJAY Beneficiary Identification Guidelines (NHA)",
+        "url": "https://hem.nha.gov.in/BeneficiaryIdentification.pdf",
+        "source": "https://hem.nha.gov.in/",
+        "title_variants": [
+            "AB-PMJAY Beneficiary Identification Guidelines (NHA)"
+        ]
+    },
+    {
+        "document_id": "e08768d3e51c59646fdc4a16",
+        "title": "NHA Claim Adjudication FAQs",
+        "url": "https://cdnbbsr.s3waas.gov.in/s3169779d3852b32ce8b1a1724dbf5217d/uploads/2024/09/20240925185541293.pdf",
+        "source": "https://nha.gov.in/",
+        "title_variants": [
+            "NHA Claim Adjudication FAQs",
+            "Download (PDF 340 KB)",
+            "20240925185541293.pdf"
+        ]
+    },
+    {
         "document_id": "28c582c900c9604e59537bf9",
         "title": "Guidelines on Release of Premium and Escrow account (PDF 609 KB)",
         "url": "https://cdnbbsr.s3waas.gov.in/s3169779d3852b32ce8b1a1724dbf5217d/uploads/2022/05/2022051095.pdf",
@@ -667,16 +723,6 @@
         "title_variants": [
             "Download (PDF 3.72 MB)",
             "20240924831436164.pdf"
-        ]
-    },
-    {
-        "document_id": "e08768d3e51c59646fdc4a16",
-        "title": "Download (PDF 340 KB)",
-        "url": "https://cdnbbsr.s3waas.gov.in/s3169779d3852b32ce8b1a1724dbf5217d/uploads/2024/09/20240925185541293.pdf",
-        "source": "https://ayushmanbharat.haryana.gov.in/policy-guidelines/",
-        "title_variants": [
-            "Download (PDF 340 KB)",
-            "20240925185541293.pdf"
         ]
     },
     {

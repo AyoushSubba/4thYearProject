@@ -59,6 +59,13 @@ def fetch_page(url: str) -> str:
     response.raise_for_status()
     return response.text
 
+import re
+
+def clean_link_title(raw_title: str, fallback_filename: str) -> str:
+    cleaned = re.sub(r"\s*\(PDF[^)]*\)", "", raw_title, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\bDownload\b", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s{2,}", " ", cleaned).strip(" -–|")
+    return cleaned or fallback_filename
 
 def extract_pdf_links(html: str, base_url: str) -> list[dict]:
     soup = BeautifulSoup(html, "lxml")
@@ -69,7 +76,8 @@ def extract_pdf_links(html: str, base_url: str) -> list[dict]:
         parsed = urlparse(full_url)
 
         if parsed.path.lower().endswith(".pdf"):
-            title = link.get_text(separator=" ", strip=True) or parsed.path.split("/")[-1]
+            raw_title = link.get_text(separator=" ", strip=True) or parsed.path.split("/")[-1]
+            title=clean_link_title(raw_title,parsed.path.split("/")[-1])
             documents.append(
                 {
                     "title": title,
@@ -152,3 +160,4 @@ def run_scraper() -> None:
 
 if __name__ == "__main__":
     run_scraper()
+
