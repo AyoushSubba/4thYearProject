@@ -33,7 +33,7 @@ EVAL_CASES: list[dict[str, Any]] = [
                 "Our AB-PMJAY grievance was resolved unsatisfactorily by the DGNO. "
                 "How can we appeal or reopen it with the SGNO / GRC and within how many days?"
             ),
-            user_role="hospital_coordinator",
+            user_role="assistor",
             hospital_type="private",
             days_since_rejection=10,
         ),
@@ -47,7 +47,7 @@ EVAL_CASES: list[dict[str, Any]] = [
                 "Our pre-authorisation request was delayed and rejected. "
                 "What are the deemed approval rules and next steps?"
             ),
-            user_role="hospital_coordinator",
+            user_role="assistor",
             hospital_type="private",
             days_since_rejection=1,
         ),
