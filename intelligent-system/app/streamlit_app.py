@@ -43,14 +43,56 @@ def _format_clause(clause_id: str | None) -> str | None:
     return cleaned
 
 
-def _build_followup_query(user_text: str, messages: list[dict[str, Any]]) -> str:
-    """Include recent user turns so follow-up pronouns retrieve the right policy chunks."""
-    prior_user_turns = [m["content"] for m in messages if m["role"] == "user"][-2:]
-    if not prior_user_turns:
+def rewrite_standalone_query(
+    user_text: str,
+    messages: list[dict[str, Any]],
+    workflow: Any,
+) -> str:
+    """Use the configured LLM to rewrite follow-ups into a standalone query (no-op on Turn 1)."""
+    recent = messages[-4:]
+    if not recent:
         return user_text
-    history_prefix = " | ".join(prior_user_turns)
-    return f"{history_prefix} | Follow-up: {user_text}"
 
+    history_lines = []
+    for m in recent:
+        if m["role"] == "user":
+            history_lines.append(f"User: {m['content']}")
+        else:
+            history_lines.append(f"Assistant: {m['response'].explanation[:250]}")
+
+    llm = getattr(workflow, "llm", None)
+    if not llm or not getattr(llm, "api_key", None):
+        return user_text
+
+    try:
+        client = OpenAI(base_url=llm.base_url, api_key=llm.api_key)
+        resp = client.chat.completions.create(
+            model=llm.model_name,
+            temperature=0.0,
+            max_tokens=120,
+            messages=[
+                {
+                    "role": "system",
+                    "content": (
+                        "Rewrite the user's latest message into a single self-contained question "
+                        "for an AB-PMJAY policy search. Resolve pronouns using the chat history "
+                        "ONLY if the latest message is a follow-up. If it is a new topic, return "
+                        "only the new question unchanged. Output ONLY the rewritten question."
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": (
+                        f"Chat history:\n" + "\n".join(history_lines) +
+                        f"\n\nLatest message: {user_text}"
+                    ),
+                },
+            ],
+        )
+        rewritten = (resp.choices[0].message.content or "").strip()
+        return rewritten or user_text
+    except Exception:
+        return user_text
 
 def render_citations(citations: list[Any], chunks: list[dict[str, Any]] | None = None) -> None:
     if not citations:
@@ -199,7 +241,7 @@ def main() -> None:
     with st.chat_message("user"):
         st.write(user_prompt)
 
-    retrieval_query = _build_followup_query(user_prompt, st.session_state.messages)
+    retrieval_query = rewrite_standalone_query(user_prompt, st.session_state.messages, workflow)
     st.session_state.messages.append({"role": "user", "content": user_prompt})
 
     claim_query = ClaimQuery(
