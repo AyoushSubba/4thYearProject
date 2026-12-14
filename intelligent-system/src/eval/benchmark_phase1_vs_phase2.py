@@ -82,8 +82,10 @@ def _evaluate_workflow(name: str, wf: Any) -> dict[str, Any]:
     deterministic_deadline_hits = 0
 
     for item in EVAL_CASES:
+        print(f"  [{name}] Running {item['case_id']}...", flush=True)
         cq = item["query"]
         resp, trace = wf.run(cq)
+        print(f"  [{name}] Done {item['case_id']} ({trace.latency_ms} ms)", flush=True)
         retrieved_ids = set(trace.retrieved_chunk_ids)
         citations_valid = all(c.chunk_id in retrieved_ids for c in resp.citations)
         has_calc_deadline = "day(s) remaining" in resp.deadline_guidance or "Deadline passed" in resp.deadline_guidance

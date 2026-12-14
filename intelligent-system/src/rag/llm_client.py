@@ -7,6 +7,7 @@ from abc import ABC, abstractmethod
 from typing import Any
 
 from dotenv import load_dotenv
+from openai import BadRequestError, InternalServerError, OpenAI, RateLimitError
 
 from src.rag.contracts import ClaimQuery, Citation, RejectionExplanation
 
@@ -23,31 +24,32 @@ class LLMClient(ABC):
         """Generate a structured explanation and return token usage."""
 
 
-
 class OpenAICompatibleLLM(LLMClient):
     def __init__(self) -> None:
         self.base_url = os.getenv(
             "LLM_BASE_URL",
             "https://api.groq.com/openai/v1",
         )
-        self.model_name = os.getenv("LLM_MODEL", "openai/gpt-oss-120b")
+        self.model_name = os.getenv("LLM_MODEL", "openai/gpt-oss-20b")
 
         if "groq.com" in self.base_url and os.getenv("GROQ_API_KEY"):
             self.api_key = os.getenv("GROQ_API_KEY", "")
         elif "generativelanguage.googleapis.com" in self.base_url and os.getenv("GEMINI_API_KEY"):
             self.api_key = os.getenv("GEMINI_API_KEY", "")
         else:
-            self.api_key = os.getenv("LLM_API_KEY") or os.getenv("GROQ_API_KEY") or os.getenv("GEMINI_API_KEY") or ""
+            self.api_key = (
+                os.getenv("LLM_API_KEY")
+                or os.getenv("GROQ_API_KEY")
+                or os.getenv("GEMINI_API_KEY")
+                or ""
+            )
 
         if not self.api_key:
             raise ValueError("No matching API key found in .env or environment.")
 
-        
     def generate(
         self, claim_query: ClaimQuery, chunks: list[dict[str, Any]]
     ) -> tuple[RejectionExplanation, dict[str, int]]:
-        from openai import InternalServerError, OpenAI, RateLimitError
-
         client = OpenAI(base_url=self.base_url, api_key=self.api_key)
         evidence = "\n\n".join(
             f"[{c['chunk_id']} | {c['source_title']} | p.{c.get('page_number')} | "
@@ -73,24 +75,41 @@ class OpenAICompatibleLLM(LLMClient):
         )
 
         resp = None
+        use_json_mode = True
         for attempt in range(4):
             try:
-                resp = client.chat.completions.create(
-                    model=self.model_name,
-                    messages=[
+                kwargs: dict[str, Any] = {
+                    "model": self.model_name,
+                    "messages": [
                         {"role": "system", "content": system_prompt},
                         {"role": "user", "content": user_prompt},
                     ],
-                    response_format={"type": "json_object"},
-                    temperature=0.0,
-                )
+                    "temperature": 0.0,
+                }
+                if use_json_mode:
+                    kwargs["response_format"] = {"type": "json_object"}
+                resp = client.chat.completions.create(**kwargs)
                 break
+            except BadRequestError as exc:
+                if "json" in str(exc).lower() and use_json_mode and attempt < 3:
+                    use_json_mode = False
+                    continue
+                raise
             except (InternalServerError, RateLimitError):
                 if attempt == 3:
                     raise
                 time.sleep(2 ** (attempt + 1))
 
-        data = json.loads(resp.choices[0].message.content or "{}")
+        if resp is None:
+            raise RuntimeError("LLM call failed after retries.")
+
+        raw = (resp.choices[0].message.content or "{}").strip()
+        if raw.startswith("```"):
+            raw = raw.strip("`")
+            if raw.startswith("json"):
+                raw = raw[4:].strip()
+
+        data = json.loads(raw)
         usage = {
             "prompt_tokens": getattr(resp.usage, "prompt_tokens", 0) or 0,
             "completion_tokens": getattr(resp.usage, "completion_tokens", 0) or 0,
