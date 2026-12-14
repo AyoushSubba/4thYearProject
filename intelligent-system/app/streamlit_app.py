@@ -13,7 +13,10 @@ if str(ROOT_DIR) not in sys.path:
 
 from src.rag.contracts import ClaimQuery, RejectionExplanation
 #from src.rag.workflow import Phase1RAGWorkflow
-from src.rag.workflow_phase2 import Phase2RAGWorkflow
+#from src.rag.workflow_phase2 import Phase2RAGWorkflow
+from src.rag.workflow_phase3 import Phase3RAGWorkflow
+
+
 
 st.set_page_config(
     page_title="AB-PMJAY Claim Rejection & Grievance Assistant",
@@ -23,8 +26,13 @@ st.set_page_config(
 
 
 @st.cache_resource(show_spinner="Starting PostgreSQL retriever and loading embedding model...")
-def get_workflow() -> Phase2RAGWorkflow:
-    return Phase2RAGWorkflow()
+def get_workflows() -> dict[str, Any]:
+    retriever = PostgresHybridRetriever()
+    return {
+        "Phase 3 (Bounded Agentic)": Phase3RAGWorkflow(retriever=retriever),
+        "Phase 2 (Deterministic + Gate)": Phase2RAGWorkflow(retriever=retriever),
+        "Phase 1 (Plain RAG)": Phase1RAGWorkflow(retriever=retriever),
+    }
 
 
 
