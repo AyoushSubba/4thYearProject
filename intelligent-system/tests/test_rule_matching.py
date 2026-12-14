@@ -32,11 +32,9 @@ def test_inactive_rule_is_never_returned(monkeypatch):
     assert "RULE-OOP-CASH-15D" not in _ids("hospital is asking for cash")
 
 
-@pytest.mark.xfail(strict=True, reason="BUG: 'charge' substring matches inside 'discharge'")
 def test_discharge_does_not_trigger_cash_rule(fake_rules_db):
     assert "RULE-OOP-CASH-15D" not in _ids("claim rejected, discharge summary missing")
 
 
-@pytest.mark.xfail(strict=True, reason="BUG: 'appeal' keyword applies the DGNO/GRC appeal window to claim rejections")
 def test_claim_appeal_question_does_not_get_grievance_appeal_window(fake_rules_db):
     assert "RULE-GRV-APPEAL-30D" not in _ids("Can I appeal a rejected cosmetic dental implant claim?")

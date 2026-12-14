@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from src.rag.contracts import RejectionExplanation
 from src.rules.deadline_calculator import DeadlineResult
+
+UNVERIFIED_DAYS_RE = re.compile(r"\b\d+\s*(?:calendar\s+|working\s+)?days?\b", re.IGNORECASE)
 
 
 def apply_validation_gate(
@@ -36,24 +39,31 @@ def apply_validation_gate(
             "with your exact rejection code and discharge summary."
         )
     else:
-        # Case 2: Deterministic rules matched -> enforce exact deadline math & recourse
+        # Case 2: Deterministic rules matched -> enforce exact deadlines, recourse & protection
         if matched_rules and deadlines:
             overrode_deadlines = True
-            deadline_lines = [
+            updates["deadline_guidance"] = "\n".join(
                 f"- **{r['authority']}** (`{r['rule_id']}`): {dl.summary} "
                 f"[Source: {r['source_title']}, {r['clause_ref']}]"
                 for r, dl in zip(matched_rules, deadlines)
-            ]
-            updates["deadline_guidance"] = "\n".join(deadline_lines)
+            )
+            updates["suggested_next_step"] = "\n".join(
+                f"- {r['allowed_recourse']} ({r['authority']})" for r in matched_rules
+            )
 
             if response.status == "insufficient_context" and valid_citations:
                 updates["status"] = "answered"
-                updates["suggested_next_step"] = "\n".join(
-                    f"- {r['allowed_recourse']} ({r['authority']})" for r in matched_rules
-                )
 
-            if not response.beneficiary_protection_note:
+            note = (response.beneficiary_protection_note or "").strip()
+            if not note or "not specified" in note.lower():
                 updates["beneficiary_protection_note"] = matched_rules[0]["protection_note"]
+
+        # Case 3: Citations exist but no deterministic rule matched -> block unverified day limits
+        elif not matched_rules and UNVERIFIED_DAYS_RE.search(response.deadline_guidance or ""):
+            updates["deadline_guidance"] = (
+                "No deterministic deadline rule matched this query; verify exact timelines in the cited "
+                "policy document or contact AB-PMJAY helpline 14555."
+            )
 
     validated = response.model_copy(update=updates)
     gate_report = {
@@ -64,4 +74,3 @@ def apply_validation_gate(
         "blocked_ungrounded": blocked_ungrounded,
     }
     return validated, gate_report
-

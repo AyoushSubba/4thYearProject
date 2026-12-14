@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import psycopg
+import re
 
 RULES_SQL_FILE = Path("src/database/phase2_rules.sql")
 
@@ -82,6 +83,12 @@ def init_rules_table(dsn: str) -> None:
         conn.commit()
 
 
+CASH_DEMAND_RE = re.compile(
+    r"\b(cash|pay|money|charge|charges|out-of-pocket|extort)\b",
+    re.IGNORECASE,
+)
+
+
 def fetch_matching_rules(
     dsn: str,
     query_text: str,
@@ -107,6 +114,9 @@ def fetch_matching_rules(
     has_claim_context = bool(code_upper) or any(
         k in q_lower for k in ("reject", "claim", "discharge", "denied", "pre-auth", "preauth", "pending")
     )
+    has_grievance_appeal_context = any(
+        k in q_lower for k in ("sgno", "grc", "dgno", "reopen", "grievance")
+    )
 
     matched: list[dict[str, Any]] = []
     for row in rows:
@@ -115,15 +125,16 @@ def fetch_matching_rules(
 
         if code_upper and rule_code and rule_code in code_upper:
             matched.append(row)
-        elif cat == "out_of_pocket_demand" and any(k in q_lower for k in ("cash", "pay", "money", "charge", "out-of-pocket", "extort")):
+        elif cat == "out_of_pocket_demand" and CASH_DEMAND_RE.search(q_lower):
             matched.append(row)
         elif cat == "missing_documents" and has_claim_context and any(k in q_lower for k in ("document", "discharge", "missing", "paper")):
             matched.append(row)
-        elif cat == "grievance_appeal" and any(k in q_lower for k in ("appeal", "reopen", "sgno", "grc", "escalat")):
+        elif cat == "grievance_appeal" and has_grievance_appeal_context and any(k in q_lower for k in ("appeal", "reopen", "sgno", "grc", "escalat")):
             matched.append(row)
         elif cat == "grievance_redressal" and any(k in q_lower for k in ("grievance", "complaint", "rejected", "dgno", "cgrms")):
             matched.append(row)
 
     return matched
 
+    
 

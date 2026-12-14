@@ -81,7 +81,6 @@
     },
     {
       "case_id": "G08", "stratum": "insufficient_evidence",
-      "known_matcher_gap": "keyword 'appeal' conflates claim appeal with grievance appeal (rule applies only to DGNO/GRC decisions)",
       "query": {"query": "Can I appeal a rejected cosmetic dental implant claim under AB-PMJAY?", "user_role": "beneficiary", "days_since_rejection": 5},
       "must_include_rules": [],
       "allowed_rules": ["RULE-GRV-DGNO-15D"],
@@ -115,7 +114,6 @@
     },
     {
       "case_id": "G11", "stratum": "matcher_adversarial",
-      "known_matcher_gap": "substring 'charge' matches inside 'discharge', wrongly triggering the out-of-pocket rule",
       "query": {"query": "My claim was rejected because the discharge summary was missing.", "user_role": "beneficiary", "days_since_rejection": 2},
       "must_include_rules": ["RULE-CLAIM-DOC-7D"],
       "allowed_rules": ["RULE-GRV-DGNO-15D"],
