@@ -46,7 +46,7 @@ def apply_validation_gate(
             ]
             updates["deadline_guidance"] = "\n".join(deadline_lines)
 
-            if response.status == "insufficient_context":
+            if response.status == "insufficient_context" and valid_citations:
                 updates["status"] = "answered"
                 updates["suggested_next_step"] = "\n".join(
                     f"- {r['allowed_recourse']} ({r['authority']})" for r in matched_rules
