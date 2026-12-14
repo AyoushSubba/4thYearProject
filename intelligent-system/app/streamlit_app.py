@@ -6,17 +6,17 @@ from pathlib import Path
 from typing import Any
 
 import streamlit as st
+from openai import OpenAI
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
+from src.database.pg_retriever import PostgresHybridRetriever
 from src.rag.contracts import ClaimQuery, RejectionExplanation
-#from src.rag.workflow import Phase1RAGWorkflow
-#from src.rag.workflow_phase2 import Phase2RAGWorkflow
+from src.rag.workflow import Phase1RAGWorkflow
+from src.rag.workflow_phase2 import Phase2RAGWorkflow
 from src.rag.workflow_phase3 import Phase3RAGWorkflow
-
-
 
 st.set_page_config(
     page_title="AB-PMJAY Claim Rejection & Grievance Assistant",
@@ -33,7 +33,6 @@ def get_workflows() -> dict[str, Any]:
         "Phase 2 (Deterministic + Gate)": Phase2RAGWorkflow(retriever=retriever),
         "Phase 1 (Plain RAG)": Phase1RAGWorkflow(retriever=retriever),
     }
-
 
 
 def _clean_title(title: str) -> str:
@@ -56,7 +55,7 @@ def rewrite_standalone_query(
     messages: list[dict[str, Any]],
     workflow: Any,
 ) -> str:
-    """Use the configured LLM to rewrite follow-ups into a standalone query (no-op on Turn 1)."""
+    """Rewrite follow-ups into a standalone query using the LLM (no-op on Turn 1)."""
     recent = messages[-4:]
     if not recent:
         return user_text
@@ -90,10 +89,7 @@ def rewrite_standalone_query(
                 },
                 {
                     "role": "user",
-                    "content": (
-                        f"Chat history:\n" + "\n".join(history_lines) +
-                        f"\n\nLatest message: {user_text}"
-                    ),
+                    "content": "Chat history:\n" + "\n".join(history_lines) + f"\n\nLatest message: {user_text}",
                 },
             ],
         )
@@ -101,6 +97,7 @@ def rewrite_standalone_query(
         return rewritten or user_text
     except Exception:
         return user_text
+
 
 def render_citations(citations: list[Any], chunks: list[dict[str, Any]] | None = None) -> None:
     if not citations:
@@ -126,7 +123,7 @@ def render_citations(citations: list[Any], chunks: list[dict[str, Any]] | None =
             if excerpt:
                 st.markdown(f"> {excerpt.strip()}")
             else:
-                st.caption("Excerpt unavailable (add `run_with_evidence` to `workflow.py` to display excerpts).")
+                st.caption("Excerpt unavailable in trace.")
 
             footer_parts = [f"Status: {cit.status or 'current'}", f"Ref: `{cit.chunk_id}`"]
             url = matched_chunk.get("url")
@@ -171,7 +168,7 @@ def main() -> None:
     st.title("AB-PMJAY Claim Rejection & Grievance Assistant")
     st.caption("Grounded policy explanations, valid recourse steps, and citations from AB-PMJAY documents.")
 
-    workflow = get_workflow()
+    workflows = get_workflows()
 
     if "messages" not in st.session_state:
         st.session_state.messages = []
@@ -179,6 +176,9 @@ def main() -> None:
         st.session_state.pending_prompt = None
 
     with st.sidebar:
+        selected_phase = st.radio("Workflow Mode", list(workflows.keys()), index=0)
+        workflow = workflows[selected_phase]
+
         st.subheader("System Status")
         retriever = getattr(workflow, "retriever", None)
         if retriever and hasattr(retriever, "count_chunks"):
@@ -191,7 +191,7 @@ def main() -> None:
         st.subheader("Claim Context (Optional)")
         user_role = st.selectbox(
             "Who is asking?",
-            options=["beneficiary", "assistor", "pmam", "sha_official"],
+            options=["beneficiary", "assistor"],
             index=0,
         )
         rejection_code = st.text_input(
@@ -272,7 +272,6 @@ def main() -> None:
     st.session_state.messages.append(
         {"role": "assistant", "response": resp, "trace": trace, "chunks": chunks}
     )
-
 
 
 if __name__ == "__main__":
