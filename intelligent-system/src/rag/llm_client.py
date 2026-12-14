@@ -13,6 +13,8 @@ from src.rag.contracts import ClaimQuery, Citation, RejectionExplanation
 
 load_dotenv(override=True)
 
+MAX_CHUNK_CHARS = 900
+
 
 class LLMClient(ABC):
     model_name: str
@@ -53,7 +55,8 @@ class OpenAICompatibleLLM(LLMClient):
         client = OpenAI(base_url=self.base_url, api_key=self.api_key)
         evidence = "\n\n".join(
             f"[{c['chunk_id']} | {c['source_title']} | p.{c.get('page_number')} | "
-            f"{c.get('clause_id')} | date={c.get('effective_date')} | status={c.get('status')}]\n{c['content']}"
+            f"{c.get('clause_id')} | date={c.get('effective_date')} | status={c.get('status')}]\n"
+            f"{c['content'][:MAX_CHUNK_CHARS]}"
             for c in chunks
         )
 
@@ -98,7 +101,7 @@ class OpenAICompatibleLLM(LLMClient):
             except (InternalServerError, RateLimitError):
                 if attempt == 3:
                     raise
-                time.sleep(2 ** (attempt + 1))
+                time.sleep(1.5 * (attempt + 1))
 
         if resp is None:
             raise RuntimeError("LLM call failed after retries.")

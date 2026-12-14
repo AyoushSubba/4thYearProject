@@ -74,7 +74,7 @@ class Phase3RAGWorkflow:
         new_chunks = self.retriever.search(
             query=query_to_run,
             rejection_code=cq.rejection_code,
-            top_k=8,
+            top_k=5,
         )
         existing = state.get("retrieved_chunks", [])
         seen_ids = {c["chunk_id"] for c in existing}
@@ -83,7 +83,7 @@ class Phase3RAGWorkflow:
             if chunk["chunk_id"] not in seen_ids:
                 merged.append(chunk)
                 seen_ids.add(chunk["chunk_id"])
-        return {**state, "retrieved_chunks": merged[:12]}
+        return {**state, "retrieved_chunks": merged[:8]}
 
     def _generate_node(self, state: Phase3State) -> Phase3State:
         cq = state["claim_query"]

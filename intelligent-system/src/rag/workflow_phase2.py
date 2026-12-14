@@ -62,7 +62,7 @@ class Phase2RAGWorkflow:
         chunks = self.retriever.search(
             query=cq.query,
             rejection_code=cq.rejection_code,
-            top_k=8,
+            top_k=5,
         )
         return {**state, "retrieved_chunks": chunks}
 
