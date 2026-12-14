@@ -36,7 +36,11 @@ class Citation(BaseModel):
 
 
 class RejectionExplanation(BaseModel):
-    phase: Literal["phase_1_plain_rag"] = "phase_1_plain_rag"
+    phase: Literal[
+        "phase_1_plain_rag",
+        "phase_2_deterministic_gate",
+        "phase_3_bounded_agentic",
+    ] = "phase_1_plain_rag"
     status: Literal["answered", "insufficient_context"]
     explanation: str
     suggested_next_step: str
