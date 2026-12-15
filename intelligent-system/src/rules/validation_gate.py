@@ -39,14 +39,23 @@ def apply_validation_gate(
             "with your exact rejection code and discharge summary."
         )
     else:
-        # Case 2: Deterministic rules matched -> enforce exact deadlines, recourse & protection
-        if matched_rules and deadlines:
+        # Case 2: Deterministic rules matched -> enforce deadlines (or limit if date missing), recourse & protection
+        if matched_rules:
             overrode_deadlines = True
-            updates["deadline_guidance"] = "\n".join(
-                f"- **{r['authority']}** (`{r['rule_id']}`): {dl.summary} "
-                f"[Source: {r['source_title']}, {r['clause_ref']}]"
-                for r, dl in zip(matched_rules, deadlines)
-            )
+            if deadlines:
+                updates["deadline_guidance"] = "\n".join(
+                    f"- **{r['authority']}** (`{r['rule_id']}`): {dl.summary} "
+                    f"[Source: {r['source_title']}, {r['clause_ref']}]"
+                    for r, dl in zip(matched_rules, deadlines)
+                )
+            else:
+                updates["deadline_guidance"] = "\n".join(
+                    f"- **{r['authority']}** (`{r['rule_id']}`): Limit is {r['max_deadline_days']} "
+                    f"{r['day_type']} days (provide rejection/discharge date to calculate remaining days). "
+                    f"[Source: {r['source_title']}, {r['clause_ref']}]"
+                    for r in matched_rules
+                )
+
             updates["suggested_next_step"] = "\n".join(
                 f"- {r['allowed_recourse']} ({r['authority']})" for r in matched_rules
             )

@@ -47,14 +47,18 @@ class Phase2RAGWorkflow:
             rejection_code=cq.rejection_code,
         )
         days = cq.days_since_rejection if cq.days_since_rejection is not None else 0
-        deadlines = [
-            calculate_deadline(
-                days_since_event=days,
-                max_deadline_days=r["max_deadline_days"],
-                day_type=r["day_type"],
-            )
-            for r in rules
-        ]
+        deadlines = (
+            [
+                calculate_deadline(
+                    days_since_event=cq.days_since_rejection,
+                    max_deadline_days=r["max_deadline_days"],
+                    day_type=r["day_type"],
+                )
+                for r in rules
+            ]
+            if cq.days_since_rejection is not None
+            else []
+        )
         return {**state, "matched_rules": rules, "deadlines": deadlines}
 
     def _retrieve_node(self, state: Phase2State) -> Phase2State:
