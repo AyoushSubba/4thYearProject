@@ -38,3 +38,22 @@ Capstone project for **AI for Ayushman Bharat (AB-PMJAY)**: answers *"Why was th
 - **Refresh corpus:** `python3 -m src.acquisition.scraper && python3 -m src.acquisition.change_detector && python3 -m src.processing.pdf_processor && python3 -m src.database.pg_retriever`
 - **Test Phase 3:** `python3 -m src.rag.workflow_phase3`
 - **Compare Phase 1 vs 2:** `python3 -m src.eval.benchmark_phase1_vs_phase2`
+
+## Evaluation & Testing (`tests/`, `data/eval/`, `src/eval/`)
+
+### Test & Benchmark Files
+- **`data/eval/gold_cases.json`**: 12-case Gold Benchmark derived from `deterministic_rules` and cited policy clauses across `clean_code`, `deadline_window_open`, `deadline_window_expired`, `partial_claim_data`, `insufficient_evidence`, `no_valid_recourse`, `non_rejection_control`, and `matcher_adversarial`.
+- **`src/eval/baseline_lookup.py`**: Simple domain baseline (pure code-to-recourse table lookup, no RAG/LLM).
+- **`src/eval/run_gold_phases.py`**: Runs `gold_cases.json` across `Phase1RAGWorkflow`, `Phase2RAGWorkflow`, and `Phase3RAGWorkflow`.
+- **`tests/`**: 49 offline `pytest` unit tests (`test_deadline_calculator.py`, `test_rule_matching.py`, `test_validation_gate.py`, `test_gold_cases.py`) using an in-memory SQLite shim in `conftest.py`.
+
+### Commands
+- **Offline unit tests:** `python3 -m pytest -v`
+- **Code-lookup baseline:** `python3 -m src.eval.baseline_lookup`
+- **3-Phase Gold Benchmark:** `fuser -k 8505/tcp || true && python3 -m src.eval.run_gold_phases`
+
+### Key Evaluation Results (`gold_cases.json`)
+- **Code-Lookup Baseline:** `mean_rule_recall = 0.50`, `deadline_correct_rate = 0.333`, `forbidden_rule_rate = 0.0`
+- **Phase 1 (Plain Hybrid RAG):** `status_accuracy = 0.667 (8/12)`, `citation_validity_rate = 1.0`
+- **Phase 2 (Deterministic Rules + Gate):** `status_accuracy = 0.917 (11/12)`, `citation_validity_rate = 1.0`
+- **Phase 3 (Bounded Agentic Retry):** Fixes zero-citation rule misses (`G02`) via 1 bounded corrective retrieval pass while preserving abstention on out-of-scope exclusions (`G08`, `G09`).
