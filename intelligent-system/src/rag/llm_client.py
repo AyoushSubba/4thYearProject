@@ -32,7 +32,7 @@ class OpenAICompatibleLLM(LLMClient):
             "LLM_BASE_URL",
             "https://api.groq.com/openai/v1",
         )
-        self.model_name = os.getenv("LLM_MODEL", "openai/gpt-oss-20b")
+        self.model_name = os.getenv("LLM_MODEL", "openai/gpt-oss-120b")
 
         if "groq.com" in self.base_url and os.getenv("GROQ_API_KEY"):
             self.api_key = os.getenv("GROQ_API_KEY", "")
