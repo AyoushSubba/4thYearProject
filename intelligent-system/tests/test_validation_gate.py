@@ -51,27 +51,22 @@ def test_insufficient_with_rules_and_citation_is_upgraded_with_rule_recourse(mk,
     assert out.status == "answered" and "Submit documents within 7 days." in out.suggested_next_step
 
 
-@pytest.mark.xfail(strict=True, reason="BUG: default 'Not specified...' string is truthy, so the rule's protection note is never applied")
 def test_rule_protection_note_applied_when_model_gave_none(mk, chunks):
     out, _ = apply_validation_gate(mk(), chunks, [_rule()], [_dl()])
     assert out.beneficiary_protection_note == "No cash for covered packages."
 
-
-@pytest.mark.xfail(strict=True, reason="GAP: model-invented recourse survives when status is 'answered' and a citation is valid")
 def test_invented_recourse_is_replaced_by_rule_recourse(mk, chunks):
     resp = mk(suggested_next_step="File a writ petition at the High Court within 90 days.")
     out, _ = apply_validation_gate(resp, chunks, [_rule()], [_dl()])
     assert "writ petition" not in out.suggested_next_step
 
 
-@pytest.mark.xfail(strict=True, reason="GAP: with no matching rule, a model-written deadline passes through unverified")
 def test_unverified_deadline_is_blocked_when_no_rule_matches(mk, chunks):
     resp = mk(deadline_guidance="You must appeal within 90 days.")
     out, _ = apply_validation_gate(resp, chunks, [], [])
     assert "90 days" not in out.deadline_guidance
 
 
-@pytest.mark.xfail(strict=True, raises=ValidationError, reason="BUG: contracts.phase Literal only allows phase_1, but gate/phase 3 set other values")
 def test_gated_response_round_trips_through_contract(mk, chunks):
     out, _ = apply_validation_gate(mk(), chunks, [_rule()], [_dl()])
     RejectionExplanation.model_validate(out.model_dump())

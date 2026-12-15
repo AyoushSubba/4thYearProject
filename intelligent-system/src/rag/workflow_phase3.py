@@ -64,7 +64,7 @@ class Phase3RAGWorkflow:
             if cq.days_since_rejection is not None
             else []
         )
-        
+
         return {
             **state,
             "search_query": cq.query,
@@ -117,11 +117,14 @@ class Phase3RAGWorkflow:
     def _should_retry(self, state: Phase3State) -> Literal["rewrite_query", "validate_gate"]:
         resp = state["response"]
         retries = state.get("retry_count", 0)
-        needs_retry = resp.status == "insufficient_context" or len(resp.citations) == 0
+        has_rules = bool(state.get("matched_rules"))
+        no_citations = len(resp.citations) == 0
+        no_chunks = len(state.get("retrieved_chunks", [])) == 0
+
+        needs_retry = (has_rules and no_citations) or no_chunks
         if needs_retry and retries < self.max_retries:
             return "rewrite_query"
         return "validate_gate"
-
     def _rewrite_query_node(self, state: Phase3State) -> Phase3State:
         cq = state["claim_query"]
         rewritten = f"{cq.query} AB-PMJAY NHA guidelines grievance claim SOP HBP beneficiary"
