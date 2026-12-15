@@ -1,0 +1,100 @@
+[
+ {
+  "rule_id": "RULE-GRV-BEN-PROV-48H",
+  "chunk_id": "b324616df02f_p10_c21",
+  "page": 10,
+  "source": "AB-PMJAY Grievance Redressal Guidelines (NHA)",
+  "check": "if not resolved in 48 hours by dgno"
+ },
+ {
+  "rule_id": "RULE-GRV-BEN-PROV-15D",
+  "chunk_id": "b324616df02f_p10_c21",
+  "page": 10,
+  "source": "AB-PMJAY Grievance Redressal Guidelines (NHA)",
+  "check": "dgno 15 days dgrc (within 30 days of the dgno decision)"
+ },
+ {
+  "rule_id": "RULE-GRV-OOP-ANY-48H",
+  "chunk_id": "b324616df02f_p13_c26",
+  "page": 13,
+  "source": "AB-PMJAY Grievance Redressal Guidelines (NHA)",
+  "check": "shall be resolved within 48 hours of receipt of the complaint"
+ },
+ {
+  "rule_id": "RULE-GRV-ESC-DGRC-30D",
+  "chunk_id": "b324616df02f_p11_c23",
+  "page": 11,
+  "source": "AB-PMJAY Grievance Redressal Guidelines (NHA)",
+  "check": "they can appeal to dgrc within 30 days of the dgno order"
+ },
+ {
+  "rule_id": "RULE-GRV-ESC-SGRC-30D",
+  "chunk_id": "b324616df02f_p11_c23",
+  "page": 11,
+  "source": "AB-PMJAY Grievance Redressal Guidelines (NHA)",
+  "check": "they can appeal to sgrc within 30 days"
+ },
+ {
+  "rule_id": "RULE-GRV-ESC-NGRC-30D",
+  "chunk_id": "b324616df02f_p12_c25",
+  "page": 12,
+  "source": "AB-PMJAY Grievance Redressal Guidelines (NHA)",
+  "check": "they may approach the ngrc within 30 days of the sgrc order"
+ },
+ {
+  "rule_id": "RULE-CLM-PROV-GRV-15D",
+  "chunk_id": "b324616df02f_p11_c24",
+  "page": 11,
+  "source": "AB-PMJAY Grievance Redressal Guidelines (NHA)",
+  "check": "15 days of receipt of grievance"
+ },
+ {
+  "rule_id": "RULE-CLM-PROV-APPEAL-DGC-30D",
+  "chunk_id": "29cc2e01287f_p4_c8",
+  "page": 4,
+  "source": "Guidelines on Claim Settlement",
+  "check": "within thirty (30) days of the said rejection being intimated"
+ },
+ {
+  "rule_id": "RULE-CLM-PROV-APPEAL-SGC-30D",
+  "chunk_id": "29cc2e01287f_p4_c8",
+  "page": 4,
+  "source": "Guidelines on Claim Settlement",
+  "check": "on the decision of the dgc within thirty days"
+ },
+ {
+  "rule_id": "RULE-CLM-PAY-AFTER-DIRECTION-15D",
+  "chunk_id": "29cc2e01287f_p4_c9",
+  "page": 4,
+  "source": "Guidelines on Claim Settlement",
+  "check": "shall pay the amount within 15 days"
+ },
+ {
+  "rule_id": "RULE-CLM-TAT-15D",
+  "chunk_id": "29cc2e01287f_p2_c4",
+  "page": 2,
+  "source": "Guidelines on Claim Settlement",
+  "check": "no longer than 15 calendar days"
+ },
+ {
+  "rule_id": "RULE-CLM-DOCS-24H",
+  "chunk_id": "29cc2e01287f_p2_c4",
+  "page": 2,
+  "source": "Guidelines on Claim Settlement",
+  "check": "within 24 hours of discharge of the beneficiary"
+ },
+ {
+  "rule_id": "RULE-CLM-OFFLINE-DOCS-7D",
+  "chunk_id": "cd4e038a3149_p6_c12",
+  "page": 6,
+  "source": "Guidelines for usage of Software in Poor Connectivity Scenarios",
+  "check": "within 7 days of discharge of the patient"
+ },
+ {
+  "rule_id": "RULE-PREAUTH-6H-DEEMED",
+  "chunk_id": "efe009c6cc86_p5_c14",
+  "page": 5,
+  "source": "Guidelines on Process for Hospital Transaction",
+  "check": "deemed to be approved after 6 hours"
+ }
+]
