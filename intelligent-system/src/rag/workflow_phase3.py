@@ -11,8 +11,8 @@ from src.database.pg_retriever import PostgresHybridRetriever
 from src.rag.contracts import ClaimQuery, RejectionExplanation, TraceRecord
 from src.rag.llm_client import LLMClient, build_llm
 from src.rules.deadline_calculator import (
-    DeadlineResult,
-    calculate_deadline,
+    RuleDeadlineResult,
+    calculate_rule_deadline,
     fetch_matching_rules,
     init_rules_table,
 )
@@ -24,7 +24,7 @@ class Phase3State(TypedDict, total=False):
     search_query: str
     retry_count: int
     matched_rules: list[dict[str, Any]]
-    deadlines: list[DeadlineResult]
+    deadlines: list[RuleDeadlineResult]
     retrieved_chunks: list[dict[str, Any]]
     response: RejectionExplanation
     gate_report: dict[str, Any]
@@ -47,31 +47,16 @@ class Phase3RAGWorkflow:
     def _lookup_rules_node(self, state: Phase3State) -> Phase3State:
         cq = state["claim_query"]
         rules = fetch_matching_rules(
-            self.retriever.dsn,
-            query_text=cq.query,
-            rejection_code=cq.rejection_code,
+            self.retriever.dsn, query_text=cq.query,
+            rejection_code=cq.rejection_code, user_role=cq.user_role,
         )
-        days = cq.days_since_rejection if cq.days_since_rejection is not None else 0
-        deadlines = (
-            [
-                calculate_deadline(
-                    days_since_event=cq.days_since_rejection,
-                    max_deadline_days=r["max_deadline_days"],
-                    day_type=r["day_type"],
-                )
-                for r in rules
-            ]
-            if cq.days_since_rejection is not None
-            else []
-        )
-
-        return {
-            **state,
-            "search_query": cq.query,
-            "retry_count": 0,
-            "matched_rules": rules,
-            "deadlines": deadlines,
-        }
+        deadlines = []
+        for rule in rules:
+            anchor_time = cq.event_dates.get(rule["anchor_event"])
+            if anchor_time is not None and rule.get("deadline_value") is not None and rule.get("verification_status") == "verified_in_corpus":
+                deadlines.append(calculate_rule_deadline(rule, anchor_time))
+        return {**state, "search_query": cq.query, "retry_count": 0,
+                "matched_rules": rules, "deadlines": deadlines}
 
     def _retrieve_node(self, state: Phase3State) -> Phase3State:
         cq = state["claim_query"]

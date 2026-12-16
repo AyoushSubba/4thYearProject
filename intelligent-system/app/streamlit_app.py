@@ -190,9 +190,10 @@ def main() -> None:
         st.divider()
         st.subheader("Claim Context (Optional)")
         user_role = st.selectbox(
-            "Who is asking?",
-            options=["beneficiary", "assistor"],
+            "Whose rights are involved?",
+            options=["beneficiary", "provider"],
             index=0,
+            help="Choose beneficiary for patient grievance rights, or provider for hospital-side claim appeal rights. This is not simply the identity of the person typing.",
         )
         rejection_code = st.text_input(
             "Rejection / Error Code",
@@ -203,13 +204,30 @@ def main() -> None:
             options=["Unspecified", "Public", "Private"],
             index=0,
         )
-        days_since_rejection = st.number_input(
-            "Days Since Rejection",
-            min_value=0,
-            max_value=3650,
-            value=3,
-            step=1,
-        )
+        st.caption("For Phase 2/3, enter the date/time for the event that starts the applicable rule. Leave blank if unknown.")
+        anchor_options = {
+            "discharge": "Discharge date/time",
+            "grievance_registered": "Grievance registration date/time",
+            "dgno_decision": "DGNO decision date/time",
+            "dgrc_decision": "DGRC decision date/time",
+            "sgrc_decision": "SGRC decision date/time",
+            "claim_rejection_intimated": "Claim rejection notice to hospital date/time",
+            "dgc_decision": "DGC decision date/time",
+            "dgc_or_sgc_direction": "DGC/SGC payment direction date/time",
+            "claim_documents_accessible": "Claim documents accessible date/time",
+            "preauth_request_raised": "Pre-authorisation request date/time",
+        }
+        event_dates = {}
+        with st.expander("Deadline event dates (optional)"):
+            for event_key, label in anchor_options.items():
+                left, right = st.columns(2)
+                chosen_date = left.date_input(f"{label} — date", value=None, key=f"event_date_{event_key}")
+                chosen_time = right.time_input(f"{label} — time", value=None, key=f"event_time_{event_key}")
+                if chosen_date is not None and chosen_time is not None:
+                    from datetime import datetime
+                    from zoneinfo import ZoneInfo
+                    event_dates[event_key] = datetime.combine(chosen_date, chosen_time, tzinfo=ZoneInfo("Asia/Kolkata"))
+        days_since_rejection = st.number_input("Days Since Rejection (Phase 1 legacy context)", min_value=0, max_value=3650, value=3, step=1)
 
         st.divider()
         st.subheader("Quick Demo Questions")
@@ -258,6 +276,7 @@ def main() -> None:
         rejection_code=rejection_code,
         hospital_type=None if hospital_type == "Unspecified" else hospital_type.lower(),
         days_since_rejection=int(days_since_rejection),
+        event_dates=event_dates,
     )
 
     with st.chat_message("assistant"):

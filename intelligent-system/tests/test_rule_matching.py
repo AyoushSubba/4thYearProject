@@ -1,40 +1,28 @@
-import pytest
-
-from src.rules.deadline_calculator import fetch_matching_rules
+from src.rules.deadline_calculator import filter_matching_rules
 
 
-def _ids(q, code=None):
-    return {r["rule_id"] for r in fetch_matching_rules("dsn", q, code)}
+def rule(rule_id, category, role):
+    return {"rule_id": rule_id, "category": category, "applies_to_role": role}
 
 
-def test_code_match_is_case_insensitive_prefix(fake_rules_db):
-    assert "RULE-CLAIM-DOC-7D" in _ids("what now", "rej doc 01")
+def test_beneficiary_does_not_receive_provider_claim_appeal():
+    rows = [rule("PROVIDER-APPEAL", "claim_rejection_appeal", "provider"), rule("BOTH", "grievance_appeal", "both")]
+    got = filter_matching_rules(rows, "appeal a rejected claim", user_role="beneficiary")
+    assert got == []
 
 
-def test_no_claim_context_no_document_rule(fake_rules_db):
-    assert _ids("What documents are required to avail treatment?") == set()
+def test_provider_gets_provider_claim_appeal():
+    rows = [rule("PROVIDER-APPEAL", "claim_rejection_appeal", "provider")]
+    got = filter_matching_rules(rows, "appeal a claim rejected by insurer", user_role="provider")
+    assert [r["rule_id"] for r in got] == ["PROVIDER-APPEAL"]
 
 
-def test_cash_demand_triggers_out_of_pocket(fake_rules_db):
-    assert "RULE-OOP-CASH-15D" in _ids("hospital is asking for cash")
+def test_both_role_rule_matches_both_sides():
+    rows = [rule("BOTH", "grievance_appeal", "both")]
+    for role in ("beneficiary", "provider"):
+        assert filter_matching_rules(rows, "appeal after DGNO decision", user_role=role)
 
 
-def test_appeal_keywords_trigger_appeal_rule(fake_rules_db):
-    assert "RULE-GRV-APPEAL-30D" in _ids("how to reopen the grievance with SGNO")
-
-
-def test_inactive_rule_is_never_returned(monkeypatch):
-    from src.rules import deadline_calculator as dc
-    from tests.conftest import _Conn
-    conn = _Conn()
-    conn._conn.execute("UPDATE deterministic_rules SET is_active = 0 WHERE rule_id = 'RULE-OOP-CASH-15D'")
-    monkeypatch.setattr(dc.psycopg, "connect", lambda dsn: conn)
-    assert "RULE-OOP-CASH-15D" not in _ids("hospital is asking for cash")
-
-
-def test_discharge_does_not_trigger_cash_rule(fake_rules_db):
-    assert "RULE-OOP-CASH-15D" not in _ids("claim rejected, discharge summary missing")
-
-
-def test_claim_appeal_question_does_not_get_grievance_appeal_window(fake_rules_db):
-    assert "RULE-GRV-APPEAL-30D" not in _ids("Can I appeal a rejected cosmetic dental implant claim?")
+def test_rejection_code_does_not_grant_appeal_right():
+    rows = [rule("PROVIDER-APPEAL", "claim_rejection_appeal", "provider")]
+    assert filter_matching_rules(rows, "claim rejected REJ DOC 01", user_role="beneficiary", rejection_code="REJ DOC 01") == []

@@ -2,15 +2,17 @@ from __future__ import annotations
 
 import re
 from typing import Literal, Optional
+from datetime import datetime
 from pydantic import BaseModel, Field, field_validator
 
 
 class ClaimQuery(BaseModel):
     query: str = Field(..., min_length=3)
-    user_role: Literal["beneficiary", "assistor"] = "beneficiary"
+    user_role: Literal["beneficiary", "provider"] = "beneficiary"
     rejection_code: Optional[str] = None
     hospital_type: Optional[Literal["private", "public"]] = None
-    days_since_rejection: Optional[int] = Field(default=None, ge=0)
+    days_since_rejection: Optional[int] = Field(default=None, ge=0)  # legacy Phase 1 compatibility
+    event_dates: dict[str, datetime] = Field(default_factory=dict, description="ISO datetimes keyed by v2 anchor_event")
 
 
 class Citation(BaseModel):

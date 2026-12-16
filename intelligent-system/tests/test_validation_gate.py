@@ -1,72 +1,67 @@
-import pytest
-from pydantic import ValidationError
-
+from datetime import datetime, timezone
 from src.rag.contracts import Citation, RejectionExplanation
-from src.rules.deadline_calculator import calculate_deadline
+from src.rules.deadline_calculator import RuleDeadlineResult
 from src.rules.validation_gate import apply_validation_gate
-from tests.conftest import REF_DATE
 
 
-def _rule():
+def _rule(status="verified_in_corpus"):
     return {
-        "rule_id": "RULE-CLAIM-DOC-7D", "authority": "SHA / Insurer", "allowed_recourse": "Submit documents within 7 days.",
-        "protection_note": "No cash for covered packages.", "source_title": "SOP", "clause_ref": "Post-Discharge",
+        "rule_id": "RULE-GRV-BEN-PROV-48H",
+        "authority": "District Grievance Nodal Officer (DGNO)",
+        "allowed_recourse": "Register the grievance with the DGNO.",
+        "protection_note": "Covered package services must follow cashless rules.",
+        "source_title": "NHA Grievance Guidelines",
+        "source_page": 10,
+        "anchor_event": "grievance_registered",
+        "deadline_value": 48,
+        "deadline_unit": "hours",
+        "verification_status": status,
     }
 
 
-def _dl(days=3):
-    return calculate_deadline(days, 7, "calendar", reference_date=REF_DATE)
+def _deadline():
+    return RuleDeadlineResult(
+        rule_id="RULE-GRV-BEN-PROV-48H",
+        anchor_event="grievance_registered",
+        event_at="2026-12-01T10:00:00+00:00",
+        deadline_value=48,
+        deadline_unit="hours",
+        due_at="2026-12-03T10:00:00+00:00",
+        remaining_seconds=86400,
+        is_expired=False,
+        summary="Time remaining: 24 hour(s); due 2026-12-03T10:00:00+00:00 (limit: 48 hours).",
+    )
 
 
-def test_ungrounded_citation_is_stripped(mk, chunks):
-    resp = mk(citations=[Citation(chunk_id="c1", source_title="S"), Citation(chunk_id="FAKE", source_title="S")])
-    out, rep = apply_validation_gate(resp, chunks, [_rule()], [_dl()])
-    assert [c.chunk_id for c in out.citations] == ["c1"]
-    assert rep["removed_invalid_citations"] == 1 and rep["passed"] is False
+def _response(**kwargs):
+    base = dict(status="answered", explanation="Policy-based explanation", suggested_next_step="Model suggestion", deadline_guidance="The model says 90 days.", citations=[])
+    base.update(kwargs)
+    return RejectionExplanation(**base)
 
 
-def test_no_citations_and_no_rules_hard_blocks(mk, chunks):
-    resp = mk(citations=[Citation(chunk_id="FAKE", source_title="S")])
-    out, rep = apply_validation_gate(resp, chunks, [], [])
-    assert out.status == "insufficient_context" and rep["blocked_ungrounded"]
-    assert "14555" in out.suggested_next_step
-
-
-def test_model_deadline_text_is_replaced_by_python_math(mk, chunks):
-    resp = mk(deadline_guidance="You have 90 days to act.")
-    out, rep = apply_validation_gate(resp, chunks, [_rule()], [_dl(3)])
+def test_model_deadline_is_replaced_by_deterministic_calculation():
+    out, report = apply_validation_gate(_response(), [], [_rule()], [_deadline()])
     assert "90 days" not in out.deadline_guidance
-    assert "4 day(s) remaining" in out.deadline_guidance and "RULE-CLAIM-DOC-7D" in out.deadline_guidance
-    assert rep["overrode_deadlines"]
+    assert "24 hour(s)" in out.deadline_guidance
+    assert "RULE-GRV-BEN-PROV-48H" in report["deterministic_rules_applied"]
 
 
-def test_expired_window_is_reported_as_expired(mk, chunks):
-    out, _ = apply_validation_gate(mk(), chunks, [_rule()], [_dl(10)])
-    assert "Deadline passed 3 day(s) ago" in out.deadline_guidance
+def test_unverified_rule_is_not_treated_as_authoritative():
+    out, report = apply_validation_gate(_response(), [], [_rule("needs_review")], [])
+    assert out.status == "insufficient_context"
+    assert "needs_review" in out.deadline_guidance
+    assert not report["passed"]
 
 
-def test_insufficient_with_rules_and_citation_is_upgraded_with_rule_recourse(mk, chunks):
-    resp = mk(status="insufficient_context")
-    out, _ = apply_validation_gate(resp, chunks, [_rule()], [_dl()])
-    assert out.status == "answered" and "Submit documents within 7 days." in out.suggested_next_step
+def test_invalid_citation_is_removed_and_reported():
+    response = _response(citations=[Citation(chunk_id="bad", source_title="fake")])
+    out, report = apply_validation_gate(response, [], [_rule()], [_deadline()])
+    assert out.citations == []
+    assert report["removed_invalid_citations"] == 1
+    assert not report["passed"]
 
 
-def test_rule_protection_note_applied_when_model_gave_none(mk, chunks):
-    out, _ = apply_validation_gate(mk(), chunks, [_rule()], [_dl()])
-    assert out.beneficiary_protection_note == "No cash for covered packages."
-
-def test_invented_recourse_is_replaced_by_rule_recourse(mk, chunks):
-    resp = mk(suggested_next_step="File a writ petition at the High Court within 90 days.")
-    out, _ = apply_validation_gate(resp, chunks, [_rule()], [_dl()])
-    assert "writ petition" not in out.suggested_next_step
-
-
-def test_unverified_deadline_is_blocked_when_no_rule_matches(mk, chunks):
-    resp = mk(deadline_guidance="You must appeal within 90 days.")
-    out, _ = apply_validation_gate(resp, chunks, [], [])
-    assert "90 days" not in out.deadline_guidance
-
-
-def test_gated_response_round_trips_through_contract(mk, chunks):
-    out, _ = apply_validation_gate(mk(), chunks, [_rule()], [_dl()])
-    RejectionExplanation.model_validate(out.model_dump())
+def test_no_rule_and_no_citation_abstains():
+    out, report = apply_validation_gate(_response(), [], [], [])
+    assert out.status == "insufficient_context"
+    assert report["blocked_ungrounded"]

@@ -63,6 +63,7 @@ class OpenAICompatibleLLM(LLMClient):
         system_prompt = (
             "You are an AB-PMJAY Claim Rejection & Grievance Assistant. "
             "Answer ONLY using the retrieved evidence below. Never invent appeal rights or deadlines. "
+            "A beneficiary must never be told to use a provider-only claim appeal. Distinguish beneficiary grievance from provider claim appeal. "
             "If evidence is missing or ambiguous, set status='insufficient_context' and explain what is needed. "
             "Return valid JSON matching keys: status ('answered' or 'insufficient_context'), explanation, "
             "suggested_next_step, deadline_guidance, beneficiary_protection_note, citations "
@@ -72,7 +73,8 @@ class OpenAICompatibleLLM(LLMClient):
             f"Role: {claim_query.user_role}\n"
             f"Rejection code: {claim_query.rejection_code}\n"
             f"Hospital type: {claim_query.hospital_type}\n"
-            f"Days since rejection: {claim_query.days_since_rejection}\n"
+            f"Days since rejection (legacy only): {claim_query.days_since_rejection}\n"
+            f"Known event dates: {claim_query.event_dates}\n"
             f"Question: {claim_query.query}\n\n"
             f"Evidence:\n{evidence or 'NONE'}"
         )

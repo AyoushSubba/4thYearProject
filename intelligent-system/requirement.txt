@@ -7,6 +7,9 @@ pypdf
 embedded-postgres
 psycopg[binary]
 pgvector
-sentence-transformers
-torch
+fastembed
 openai
+pydantic
+langgraph
+streamlit
+pytest

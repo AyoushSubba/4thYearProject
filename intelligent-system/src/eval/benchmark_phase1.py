@@ -19,13 +19,13 @@ BENCHMARK_CASES = [
         "case_id": "CASE-02",
         "stratum": "reconsideration_appeal",
         "query": "What is the process for reconsideration of a rejected claim under AB-PMJAY?",
-        "user_role": "assistor",
+        "user_role": "provider",
     },
     {
         "case_id": "CASE-03",
         "stratum": "pre_auth_delay",
         "query": "What happens if pre-authorisation is rejected or delayed during hospitalisation?",
-        "user_role": "assistor",
+        "user_role": "provider",
     },
     {
         "case_id": "CASE-04",

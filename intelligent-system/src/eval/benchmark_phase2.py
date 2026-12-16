@@ -11,11 +11,11 @@ CASES = [
     )),
     ("CASE-02", "appeal_window_30d", ClaimQuery(
         query="Our AB-PMJAY grievance was resolved unsatisfactorily by DGNO. How do we appeal to SGNO/GRC and what is the deadline?",
-        user_role="assistor", hospital_type="private", days_since_rejection=10,
+        user_role="provider", hospital_type="private", days_since_rejection=10,
     )),
     ("CASE-03", "expired_deadline_check", ClaimQuery(
         query="Our claim was rejected for missing documents 10 days ago. Can we still submit physical documents?",
-        user_role="assistor", rejection_code="REJ DOC 01", days_since_rejection=10,
+        user_role="provider", rejection_code="REJ DOC 01", days_since_rejection=10,
     )),
     ("CASE-04", "non_rejection_control", ClaimQuery(
         query="What documents are required for a beneficiary to avail treatment under AB-PMJAY?",
