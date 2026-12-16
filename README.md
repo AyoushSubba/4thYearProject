@@ -1,147 +1,331 @@
-# AB-PMJAY Claim Rejection & Grievance Assistant (Project 5)
+# AB-PMJAY Claim Rejection and Grievance Assistant
 
-## Project Overview
-Capstone project for **AI for Ayushman Bharat (AB-PMJAY)**: answers *"Why was this claim rejected, what valid next step remains, and what deadlines apply?"* for beneficiaries and frontline assistors, while blocking hallucinated recourse and unverified deadlines.
+An AI-assisted system that helps beneficiaries and providers understand
+claim rejection issues, locate relevant AB-PMJAY policy evidence, and
+identify appropriate grievance or recourse steps.
 
-## Implemented Architecture (Phases 1–3)
-- **Acquisition (`src/acquisition/`)**: `scraper.py`, `change_detector.py`, `build_manifest.py` — discovers and version-tracks official Haryana + national NHA PDFs (`GrievanceRedressal.pdf`, `HBP.pdf`, `DocumentSOP.pdf`, `AntiFraudGuidelines.pdf`, `BeneficiaryIdentification.pdf`).
-- **Processing (`src/processing/`)**: `pdf_processor.py` — extracts page-level chunks with `clause_id`, `code_tags`, and TOC dot-leader filtering into `data/processed/chunks.jsonl`.
-- **Hybrid Retrieval (`src/database/`)**: `schema.sql`, `phase2_rules.sql`, `pg_retriever.py` (`PostgresHybridRetriever`) — PostgreSQL 18 + `pgvector` HNSW + `tsvector` GIN with SQL RRF (`k=60`), NHA guideline boosting, tender-doc downweighting, and page/text deduplication.
-- **Deterministic Rules & Gate (`src/rules/`)**:
-  - `deadline_calculator.py` — `deterministic_rules` lookup (`has_claim_context` guard) + Python calendar/working-day deadline math.
-  - `validation_gate.py` — `apply_validation_gate()` strips ungrounded citations, enforces Python-computed deadlines and rule-derived recourse, and blocks unsupported answers.
-- **RAG Workflows (`src/rag/`)**:
-  - `contracts.py` — Pydantic v2 schemas (`ClaimQuery`, `Citation`, `RejectionExplanation`, `TraceRecord`).
-  - `llm_client.py` — `OpenAICompatibleLLM` (Groq/Gemini via `.env`, `MAX_CHUNK_CHARS=900`, `BadRequestError` JSON-mode fallback, `429`/`503` backoff) + `OfflineFallbackLLM`.
-  - `workflow.py` — `Phase1RAGWorkflow` (plain hybrid RAG, LangGraph).
-  - `workflow_phase2.py` — `Phase2RAGWorkflow` (LangGraph; `lookup_rules -> retrieve_evidence -> generate_explanation -> validate_gate`).
-  - `workflow_phase3.py` — `Phase3RAGWorkflow` (LangGraph, bounded agentic RAG with `max_retries=1` corrective query rewrite).
-- **Evaluation (`src/eval/`)**: see [Evaluation & Testing](#evaluation--testing).
-- **UI (`app/streamlit_app.py`)**: Multi-turn Streamlit app with Phase 1/2/3 switcher, LLM follow-up query rewriter, claim context sidebar, expandable citation excerpt cards, and observability trace.
+> **Core principle: The AI explains, but rules decide.**
 
-## Environment & Critical Constraints
-- **Virtualenv**: `source ../project/bin/activate` (Python 3.14, Ubuntu 26.04, no `sudo`, no `docker`).
-- **Storage Paths**:
-  - PostgreSQL data lives at `~/.pmjay_pgdata` (never inside `7th SEM/` because the space breaks `postgres`).
-  - `fastembed` (`BAAI/bge-small-en-v1.5`, 384-dim) cache lives at `~/.fastembed_cache`.
-- **Single-Writer DB Lock**: Stop Streamlit (`fuser -k 8505/tcp || true`) before running CLI scripts or benchmarks that initialize `PostgresHybridRetriever()`.
-- **Secrets**: Never commit `.env` or API keys (`.env` must remain in `.gitignore`).
+The system combines policy-document retrieval, deterministic rule
+checks, and an LLM-generated explanation. The LLM is not the authority
+for deadlines, eligibility, or appeal rights; those must be grounded in
+the project's rule data and supporting policy evidence.
 
-## Coding & Domain Rules
-1. `ClaimQuery.user_role` only accepts `'beneficiary'` or `'assistor'`.
-2. Never let the LLM invent rejection codes, appeal rights, or deadline math—deterministic rules and `apply_validation_gate()` are authoritative.
-3. Preserve `Phase1RAGWorkflow`, `Phase2RAGWorkflow`, and `Phase3RAGWorkflow` as separate classes for side-by-side benchmarking.
-4. Always provide Conventional Commits messages (`feat(...)`, `fix(...)`, `perf(...)`) for code changes.
+## Project objectives
 
-## Common Commands
-- **Run UI:** `fuser -k 8505/tcp || true && streamlit run app/streamlit_app.py --server.port 8505`
-- **Refresh corpus:** `python3 -m src.acquisition.scraper && python3 -m src.acquisition.change_detector && python3 -m src.processing.pdf_processor && python3 -m src.database.pg_retriever`
-- **Test Phase 3:** `python3 -m src.rag.workflow_phase3`
-- **Compare Phase 1 vs 2:** `python3 -m src.eval.benchmark_phase1_vs_phase2`
+-   Explain claim rejection issues in clear language.
+-   Retrieve relevant policy passages from official scheme documents.
+-   Distinguish beneficiary grievance routes from provider-specific
+    recourse.
+-   Apply deterministic rules and deadline calculations where the source
+    material supports them.
+-   Return explanations with supporting evidence and citations.
+-   Avoid presenting uncertain or unsupported policy interpretations as
+    confirmed facts.
 
----
+## User roles
 
-## Evaluation & Testing
+The system currently models two roles:
 
-### Files
-| Path | Purpose |
-|---|---|
-| `data/eval/gold_cases.json` | 12-case **draft** gold benchmark (`G01`–`G12`). Cases are derived from the `deterministic_rules` table (`phase2_rules.sql`), not from manual review of the PDFs. Each case lists required rules, allowed rules, forbidden rules, expected deadlines, and expected status. |
-| `src/eval/rules_loader.py` | Loads `src/database/phase2_rules.sql` into in-memory SQLite, so tests and the baseline use the exact same rule rows as PostgreSQL with no server and no DB lock. |
-| `src/eval/baseline_lookup.py` | Side baseline: pure rejection-code → recourse table lookup (no retrieval, no LLM). Abstains when no code is supplied. |
-| `src/eval/run_gold_phases.py` | Runs the gold cases through `Phase1RAGWorkflow`, `Phase2RAGWorkflow`, and `Phase3RAGWorkflow` and prints a JSON summary. |
-| `tests/` | 49 offline `pytest` tests (`test_deadline_calculator.py`, `test_rule_matching.py`, `test_validation_gate.py`, `test_gold_cases.py`). `conftest.py` routes `fetch_matching_rules()` to the SQLite copy of the rules. |
+-   **Beneficiary** --- a patient or scheme beneficiary seeking an
+    explanation or help with a grievance.
+-   **Provider** --- a hospital or other authorized provider seeking
+    information about provider-side claim processes.
 
-### Gold benchmark strata
-| Stratum | Cases |
-|---|---|
-| `clean_code` | G01, G02 |
-| `deadline_window_open` | G03 |
-| `deadline_window_expired` | G04, G05 |
-| `partial_claim_data` | G06, G07 |
-| `insufficient_evidence` | G08, G12 |
-| `no_valid_recourse` | G09 |
-| `non_rejection_control` | G10 |
-| `matcher_adversarial` | G11 |
+The role must represent whose rights or process are being evaluated. A
+beneficiary asking about a hospital's rejected claim must not
+automatically be given provider-only appeal rights.
 
-**Not yet covered:** `ambiguous_code` and `procedure_version`. The rules table has no code→cause relation and no procedure supersession data, so gold for these cannot be written without inventing rejection codes.
+## High-level architecture
 
-### Commands
-```bash
-# Offline unit tests (no DB, no LLM)
-python3 -m pytest -v
-
-# Code-lookup baseline (no DB needed)
-python3 -m src.eval.baseline_lookup
-
-# 3-phase gold benchmark (needs Postgres + LLM key; stop Streamlit first)
-fuser -k 8505/tcp || true
-python3 -m src.eval.run_gold_phases 2>&1 | tee gold_run.txt
+``` text
+User question
+    |
+    v
+Identify role and claim context
+    |
+    +------------------------------+
+    |                              |
+    v                              v
+Deterministic rule lookup      Policy evidence retrieval
+    |                              |
+    |                         +----+----+
+    |                         |         |
+    |                         v         v
+    |                    Semantic    Keyword
+    |                    retrieval   retrieval
+    |                         |         |
+    |                         +----+----+
+    |                              |
+    |                         Rank fusion
+    |                              |
+    +--------------+---------------+
+                   |
+                   v
+          LLM explanation
+                   |
+                   v
+       Validation against rules
+          and retrieved evidence
+                   |
+          +--------+--------+
+          |                 |
+          v                 v
+     Supported answer   Abstain / qualify
 ```
 
-### Unit test results
-**49 passed** (0.11 s). The suite includes regression tests for six defects found while writing it. Each was found by the test suite, fixed, and is now covered by a regression test:
+## Main components
 
-| Defect | Where |
-|---|---|
-| `"charge"` keyword matched inside `"discharge"`, wrongly offering the out-of-pocket complaint route | rule matcher |
-| `"appeal"` keyword applied the 30-day DGNO/GRC appeal window to ordinary claim rejections | rule matcher |
-| Rule protection note never applied (the default `"Not specified…"` string is truthy) | validation gate |
-| Model-invented recourse survived the gate when one citation was valid | validation gate |
-| Model-written deadline passed through unchecked when no rule matched | validation gate |
-| `phase` literal only allowed `phase_1_plain_rag`, so gated responses failed schema round-trip | `contracts.py` |
+### 1. Policy acquisition and processing
 
-### Gold benchmark results (12 cases, two runs on two models)
+The acquisition pipeline collects policy and guideline documents from
+configured sources. Documents are processed into text and divided into
+retrievable chunks. Source metadata such as document title, URL, page
+number, clause, effective date, and status should be retained so that
+retrieved passages can be traced back to their origin.
 
-The benchmark was run twice, with all three phases on the **same model within each run**. Run A used `openai/gpt-oss-20b` (confirm against your `.env`). Run B used `<FILL IN: the LLM_MODEL value you ran with>`.
+Always verify that a source is official, current, and applicable before
+treating it as authoritative. A newly discovered or downloaded document
+is not automatically an approved policy source.
 
-**Run A: `openai/gpt-oss-20b`**
+### 2. Hybrid retrieval
 
-| Metric | Phase 1 (plain RAG) | Phase 2 (rules + gate) | Phase 3 (bounded agentic) |
-|---|---|---|---|
-| Status accuracy | 0.583 (7/12) | 0.917 (11/12) | 0.917 (11/12) |
-| Citation validity | 1.000 | 1.000 | 1.000 |
-| Abstention precision¹ | 0.286 (2/7) | 0.667 (2/3) | 1.000 (1/1) |
-| Abstention recall¹ | 1.000 (2/2) | 1.000 (2/2) | 0.500 (1/2) |
-| Avg latency (ms)² | 9,403 | 13,141 | 14,344 |
-| Avg total tokens | 1,904 | 1,935 | 2,245 |
-| Failed cases | G01, G02, G05, G06, G07 | G02 | G08 |
+The retrieval layer uses:
 
-**Run B: `<FILL IN MODEL NAME>`**
+-   **FastEmbed** to generate text embeddings.
+-   **PostgreSQL with pgvector** to store and search embedding vectors.
+-   **PostgreSQL full-text search** (`tsvector`) for keyword-based
+    retrieval.
+-   **Reciprocal Rank Fusion (RRF)** to combine semantic and keyword
+    rankings.
 
-| Metric | Phase 1 (plain RAG) | Phase 2 (rules + gate) | Phase 3 (bounded agentic) |
-|---|---|---|---|
-| Status accuracy | 0.917 (11/12) | **1.000 (12/12)** | 0.917 (11/12) |
-| Citation validity | 1.000 | 1.000 | 1.000 |
-| Abstention precision¹ | 0.667 (2/3) | 1.000 (2/2) | 1.000 (1/1) |
-| Abstention recall¹ | 1.000 (2/2) | 1.000 (2/2) | 0.500 (1/2) |
-| Avg latency (ms)² | 10,595 | 15,956 | 15,800 |
-| Avg total tokens | 2,043 | 2,119 | 2,127 |
-| Failed cases | G11 | none | G08 |
+The retriever is implemented in `src/database/pg_retriever.py`.
 
-**Code-lookup baseline** (model-independent): `mean_rule_recall = 0.500`, `deadline_correct_rate = 0.333`, `forbidden_rule_rate = 0.000`. It abstains whenever no rejection code is supplied.
+The configured embedding model is:
 
-¹ Derived by hand from the per-case output; gold expects abstention (`insufficient_context`) only on G08 and G09.
-² Per-case latency ranges from about 1.3 s to 22.6 s within the same phase, consistent with provider rate limiting and backoff, so treat latency as indicative only.
+``` text
+BAAI/bge-small-en-v1.5
+```
 
-### What the results show
-- **Phase 2 is the most reliable phase.** It scored 0.917 and 1.000, never worse than any other phase in either run, and it is the only phase with 100% abstention precision and recall in Run B.
-- **Phase 1's accuracy depends heavily on the model.** It scored 0.583 in Run A and 0.917 in Run B. In Run A it over-abstained on five cases where the rules table supports an answer (G01, G02, G05, G06, G07). In Run B that disappeared and its only miss was G11. The Phase 2 advantage over Phase 1 was +0.334 in Run A but only +0.083 in Run B (one case). With two runs this is consistent with the rules layer making the system less sensitive to the model, but it is not proof.
-- **Phase 3 never beat Phase 2 on status accuracy.** In Run A it fixed G02 (which Phase 2 missed) but in both runs it **fails G08**, answering with citations where gold expects abstention. G08 is the claim-appeal vs. grievance-appeal case, so this is the failure mode the project exists to prevent. Because it repeats across two different models, it looks systematic. A likely cause is that the corrective retrieval pass adds loosely related evidence that the model then treats as support, but this has not been verified; inspect the G08 trace to confirm.
-- **Phase 3's extra cost varies.** Its token overhead over Phase 2 was +16% in Run A and +0.4% in Run B.
-- **Phase 1 failed G11** in Run B (the "discharge" adversarial case) by abstaining with one citation, even though the rules support an answer.
-- **No-valid-recourse (G09) was handled correctly by every phase in both runs.**
-- **Citation validity is 1.0 everywhere,** but this check only confirms that a cited chunk was in the retrieved set. It does not show that the chunk supports the claim.
-- **Sample size.** With 12 cases, one case is 8.3 points, and a single run per model per phase gives no variance estimate. Treat all differences as indicative, not statistically conclusive.
+This model produces 384-dimensional embeddings. The same model and
+compatible preprocessing must be used for both document chunks and user
+queries.
 
-### Known limitations and open work
-1. **Gold set is a draft.** It has not been expert-adjudicated, covers only recourse that exists in the 4-rule table, and omits `ambiguous_code` and `procedure_version`.
-2. **Runner reports status accuracy and citation validity only.** Deadline correctness, recourse validity, abstention metrics, and per-case end-to-end forbidden-rule checks are not yet computed by `run_gold_phases.py`. The abstention figures above were derived by hand from its output.
-3. **Deadline anchor.** Every deadline counts from `days_since_rejection`, but the rules start their clocks at discharge, grievance registration, or grievance resolution. The rules table needs an `anchor_event` column and `ClaimQuery` needs matching fields.
-4. **Unknown elapsed time.** The workflows default a missing `days_since_rejection` to `0`. Cases G06 and G07 can therefore show a "days remaining" figure that cannot actually be computed. This is not yet covered by a test.
-5. **Small rules table.** Only four rules (`RULE-GRV-DGNO-15D`, `RULE-GRV-APPEAL-30D`, `RULE-CLAIM-DOC-7D`, `RULE-OOP-CASH-15D`) and a single rejection-code key (`REJ DOC`). Document in the report whether this code is an official NHA code or project-defined.
-6. **Working-day arithmetic** skips Sundays and listed holidays only, and no rule currently uses `day_type = 'working'`. The definition should be confirmed against the SOP before relying on it.
-7. **Tests run on SQLite, not PostgreSQL.** `phase2_rules.sql` uses syntax both accept, but any future PostgreSQL-only syntax would break the shim.
-8. **Two runs, one per model.** Results moved noticeably between runs (Phase 1: 0.583 → 0.917), so conclusions are model-dependent. Repeat runs per model before claiming a ranking. Within a run all three phases must use the same model.
-9. **API quota.** Groq's free tier currently allows about 100 requests per model per day. One full 3-phase run uses roughly 36 requests plus retries, so reruns may need a different model or provider. Model is set by `LLM_MODEL` in `.env` (`load_dotenv(override=True)`, so the file wins over shell variables).
-10. **Not implemented:** Langfuse/RAGAS integration, FastAPI + Docker packaging, SLM fine-tuning track, and Phase 4 (governed real-data grounding).
+**Important:** If the embedding model is changed, re-embed every stored
+chunk before using semantic search. Two models can both produce
+384-dimensional vectors while their vectors remain incompatible. Do not
+mix embeddings from different models in the same retrieval index.
+
+### 3. Deterministic rules
+
+Rules are used for policy decisions that should not be left to free-form
+LLM generation, such as role applicability and supported deadline
+calculations.
+
+Rules should be traceable to their source document and page or clause.
+Rules marked for review or affected by conflicting source material must
+be treated as uncertain rather than presented as settled policy.
+
+### 4. Explanation generation
+
+The LLM uses the retrieved evidence and applicable rule results to
+explain the issue in accessible language. It should not invent rejection
+codes, policy requirements, appeal rights, deadlines, or citations.
+
+### 5. Validation
+
+The validation layer checks the generated response against the available
+rule results and retrieved evidence. Unsupported claims should be
+removed, qualified, or blocked rather than presented as facts.
+
+## Technology stack
+
+-   Python
+-   FastEmbed
+-   `BAAI/bge-small-en-v1.5` embedding model
+-   PostgreSQL
+-   pgvector
+-   PostgreSQL full-text search
+-   Psycopg
+-   LangGraph
+-   OpenAI-compatible LLM integration
+-   Streamlit
+-   Pytest
+
+See `requirement.txt` for the project's Python dependencies.
+
+## Repository layout
+
+The main project areas include:
+
+``` text
+.
+├── app/                  # Application interface and application components
+├── src/                  # Core source code
+│   └── database/         # PostgreSQL, pgvector, and hybrid retrieval
+├── tests/                # Automated tests
+├── tools/                # Supporting tools
+├── data/                 # Processed project data (if present locally)
+├── main.py               # Project entry point
+├── requirement.txt       # Python dependencies
+└── README.md             # Project documentation
+```
+
+The exact contents may evolve as the project develops.
+
+## Setup
+
+### 1. Clone or open the repository
+
+Open a terminal in the project root directory.
+
+### 2. Create and activate a virtual environment
+
+For Linux:
+
+``` bash
+python3 -m venv .venv
+source .venv/bin/activate
+```
+
+If you already use a project virtual environment, activate that
+environment instead of creating another one.
+
+### 3. Install dependencies
+
+``` bash
+python -m pip install --upgrade pip
+python -m pip install -r requirement.txt
+```
+
+Check the installed dependency consistency:
+
+``` bash
+python -m pip check
+```
+
+Resolve any reported dependency conflicts before running the
+application. Avoid installing unrelated embedding libraries unless the
+project code or dependency list requires them.
+
+### 4. Configure environment variables
+
+Create or update a local `.env` file using the variables required by the
+application and its LLM integration.
+
+-   Keep API keys and credentials private.
+-   Do not commit `.env` to Git.
+-   Do not overwrite an existing `.env` when updating project files.
+-   If `DATABASE_URL` is configured, the retriever uses that database
+    connection.
+-   If no database URL is supplied, the current retriever code attempts
+    to use its embedded PostgreSQL configuration.
+
+Use the variable names expected by the current application code; do not
+assume that an example variable name is supported until it is verified
+in the source.
+
+## Database and embedding setup
+
+The retriever defines these project paths:
+
+-   Schema: `src/database/schema.sql`
+-   Processed chunks: `data/processed/chunks.jsonl`
+-   FastEmbed cache: `~/.fastembed_cache`
+-   Embedded PostgreSQL data directory: `~/.pmjay_pgdata`
+
+The retriever provides methods to initialize the schema and ingest
+processed chunks. The module also contains a direct execution example:
+
+``` bash
+python -m src.database.pg_retriever
+```
+
+Run this only after checking the database configuration and confirming
+that the processed chunks file exists. The module's direct execution
+path initializes the schema and ingests chunks; it is not merely a
+read-only test.
+
+When using `BAAI/bge-small-en-v1.5` for the first time, FastEmbed may
+need to download the model. Ensure that the machine can access the model
+repository, or that the model is already available in the local cache.
+The code first attempts local-only loading and then retries without that
+restriction if loading fails.
+
+If you previously ingested vectors using
+`sentence-transformers/all-MiniLM-L6-v2`, regenerate the embeddings for
+all chunks using `BAAI/bge-small-en-v1.5` before relying on semantic
+retrieval. Back up any important database data before re-ingestion or
+database changes.
+
+## Running the application
+
+The repository's application entry point and launch command should be
+confirmed against the current `main.py` and `app/` files.
+
+For example, if `main.py` is the Streamlit application entry point,
+launch it with:
+
+``` bash
+python -m streamlit run main.py
+```
+
+If the application is launched through a different module or script, use
+that project's configured entry point instead.
+
+## Tests
+
+Run the automated tests from the project root:
+
+``` bash
+python -m pytest
+```
+
+A passing test suite helps verify code behavior, but it does not by
+itself prove that policy interpretations are legally or operationally
+correct. Policy rules and source documents require separate review.
+
+## Important policy and safety considerations
+
+-   Pre-authorisation rejection and post-treatment claim rejection are
+    different events.
+-   Provider-side appeal rights must not be presented as beneficiary
+    rights.
+-   Beneficiary grievance procedures and provider recourse procedures
+    must remain distinct.
+-   A deadline must be calculated from the correct source-defined anchor
+    event. Do not assume every deadline starts on the rejection date.
+-   Treat conflicting, outdated, incomplete, or review-pending source
+    material cautiously.
+-   Every material policy explanation should be supported by traceable
+    evidence.
+-   If the evidence or rule set is insufficient, the system should
+    clearly communicate uncertainty or abstain.
+
+## Git hygiene
+
+Before committing changes:
+
+``` bash
+git status
+```
+
+Review the files being staged. Do not commit:
+
+-   `.env` files or API keys
+-   Virtual environments such as `.venv/` or `project/`
+-   Local database files or database data directories
+-   Model caches
+-   Temporary logs or generated files that are not intended to be
+    version-controlled
+
+Stage only the intended source, test, configuration, and documentation
+files.
+
+## Project status
+
+This README describes the intended integrated architecture and the
+configuration visible in the project context. Confirm launch commands,
+environment-variable names, current rule-table contents, and database
+behavior against the checked-out source before treating this document as
+an exhaustive deployment guide.
