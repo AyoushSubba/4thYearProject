@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import atexit
 import json
 import os
@@ -134,56 +135,156 @@ class PostgresHybridRetriever:
         rrf_k: int = 60,
     ) -> list[dict[str, Any]]:
         full_query = f"{rejection_code or ''} {query}".strip()
+
         q_vec = list(self.model.embed([full_query]))[0].tolist()
+
         code_tag = rejection_code.upper() if rejection_code else ""
         candidate_limit = max(top_k * 4, 25)
 
+# Remove common stopwords before generating phrase candidates.
+        stopwords = {
+    "a", "an", "the", "is", "are", "was", "were",
+    "be", "been", "being", "to", "of", "in", "on",
+    "for", "by", "with", "and", "or", "but",
+    "because", "not", "if", "it", "this", "that",
+    "what", "why", "how", "when", "where",
+    "my", "their", "his", "her", "has", "have",
+    "had", "do", "does", "did", "can", "could",
+    "should", "would", "will", "shall",
+        }
+
+        query_terms = [
+            term
+            for term in re.findall(r"[a-z0-9]+", full_query.lower())
+            if term not in stopwords
+        ]
+
+# OR-based full-text query.
+        keyword_query = " OR ".join(query_terms)
+
+# Adjacent meaningful word pairs for phrase retrieval.
+        phrase_queries = [
+            f"{query_terms[i]} {query_terms[i + 1]}"
+            for i in range(len(query_terms) - 1)
+        ]
+        
         sql = """
-            WITH semantic AS (
-                SELECT chunk_id, ROW_NUMBER() OVER (ORDER BY embedding <=> %s::vector) AS r
+            WITH semantic_candidates AS (
+                SELECT
+                    chunk_id,
+                    embedding <=> %s::vector AS distance
                 FROM policy_chunks
+                WHERE embedding IS NOT NULL
+                ORDER BY embedding <=> %s::vector
+                LIMIT 50
+            ),
+            semantic AS (
+                SELECT
+                    chunk_id,
+                    ROW_NUMBER() OVER (
+                        ORDER BY distance, chunk_id
+                    ) AS r
+                FROM semantic_candidates
+            ),
+            keyword_candidates AS (
+                SELECT
+                    chunk_id,
+                    ts_rank_cd(
+                        tsv,
+                        websearch_to_tsquery('english', %s)
+                    ) AS rank
+                FROM policy_chunks
+                WHERE tsv @@ websearch_to_tsquery('english', %s)
+                ORDER BY rank DESC, chunk_id
                 LIMIT 50
             ),
             keyword AS (
-                SELECT chunk_id, ROW_NUMBER() OVER (ORDER BY ts_rank_cd(tsv, websearch_to_tsquery('english', %s)) DESC) AS r
-                FROM policy_chunks
-                WHERE tsv @@ websearch_to_tsquery('english', %s)
+                SELECT
+                    chunk_id,
+                    ROW_NUMBER() OVER (
+                        ORDER BY rank DESC, chunk_id
+                    ) AS r
+                FROM keyword_candidates
+            ),
+            phrase_candidates AS (
+                SELECT
+                    p.chunk_id,
+                    MAX(
+                        ts_rank_cd(
+                            p.tsv,
+                            phraseto_tsquery('english', phrases.phrase_text)
+                        )
+                    ) AS rank
+                FROM policy_chunks p
+                CROSS JOIN unnest(%s::text[]) AS phrases(phrase_text)
+                WHERE p.tsv @@ phraseto_tsquery(
+                    'english',
+                    phrases.phrase_text
+                )
+                GROUP BY p.chunk_id
+                ORDER BY rank DESC, p.chunk_id
                 LIMIT 50
+            ),
+            phrase AS (
+                SELECT
+                    chunk_id,
+                    ROW_NUMBER() OVER (
+                        ORDER BY rank DESC, chunk_id
+                    ) AS r
+                FROM phrase_candidates
+            ),
+            all_candidate_ids AS (
+                SELECT chunk_id FROM semantic
+                UNION
+                SELECT chunk_id FROM keyword
+                UNION
+                SELECT chunk_id FROM phrase
             ),
             fused AS (
                 SELECT
-                    COALESCE(s.chunk_id, k.chunk_id) AS chunk_id,
+                    ids.chunk_id,
                     COALESCE(1.0 / (%s + s.r), 0.0)
                     + COALESCE(1.0 / (%s + k.r), 0.0)
-                    + CASE WHEN %s <> '' AND %s = ANY(p.code_tags) THEN 0.05 ELSE 0.0 END
+                    + COALESCE(1.0 / (%s + ph.r), 0.0)
                     + CASE
-                        WHEN p.source_title ILIKE ANY (ARRAY[
-                            '%%grievance%%', '%%claims sop%%', '%%adjudication%%',
-                            '%%hbp%%', '%%beneficiary%%', '%%anti-fraud%%'
-                        ]) THEN 0.015
-                        WHEN p.source_title ILIKE '%%tender%%' THEN -0.012
-                        ELSE 0.0
+                        WHEN %s <> ''
+                        AND %s = ANY(p.code_tags)
+                        THEN 0.05 ELSE 0.0
                       END AS score
-                FROM semantic s
-                FULL OUTER JOIN keyword k ON s.chunk_id = k.chunk_id
-                JOIN policy_chunks p ON p.chunk_id = COALESCE(s.chunk_id, k.chunk_id)
+                FROM all_candidate_ids ids
+                LEFT JOIN semantic s
+                    ON ids.chunk_id = s.chunk_id
+                LEFT JOIN keyword k
+                    ON ids.chunk_id = k.chunk_id
+                LEFT JOIN phrase ph
+                    ON ids.chunk_id = ph.chunk_id
+                JOIN policy_chunks p
+                    ON ids.chunk_id = p.chunk_id
             )
             SELECT
-                p.chunk_id, p.document_id, p.source_title, p.url, p.page_number,
-                p.clause_id, p.effective_date, p.status, p.code_tags, p.content,
+                p.chunk_id,
+                p.document_id,
+                p.source_title,
+                p.url,
+                p.page_number,
+                p.clause_id,
+                p.effective_date,
+                p.status,
+                p.code_tags,
+                p.content,
                 ROUND(f.score::numeric, 15) AS score
             FROM fused f
-            JOIN policy_chunks p ON p.chunk_id = f.chunk_id
+            JOIN policy_chunks p
+                ON p.chunk_id = f.chunk_id
             ORDER BY f.score DESC
             LIMIT %s
         """
-
 
         with self._connect() as conn:
             with conn.cursor() as cur:
                 cur.execute(
                     sql,
-                    (q_vec, full_query, full_query, rrf_k, rrf_k, code_tag, code_tag, candidate_limit),
+                    (q_vec, q_vec, keyword_query, keyword_query, phrase_queries, rrf_k, rrf_k, rrf_k, code_tag, code_tag, candidate_limit),
                 )
                 cols = [desc[0] for desc in cur.description]
                 candidates = [dict(zip(cols, row)) for row in cur.fetchall()]
