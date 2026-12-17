@@ -1,331 +1,336 @@
 # AB-PMJAY Claim Rejection and Grievance Assistant
 
-An AI-assisted system that helps beneficiaries and providers understand
-claim rejection issues, locate relevant AB-PMJAY policy evidence, and
-identify appropriate grievance or recourse steps.
+An evidence-grounded intelligent assistant designed to help understand claim rejections and grievance redressal under **Ayushman Bharat – Pradhan Mantri Jan Arogya Yojana (AB-PMJAY)**.
 
-> **Core principle: The AI explains, but rules decide.**
+The system retrieves relevant policy documents, identifies applicable rules, and generates explanations with supporting evidence and possible next steps.
 
-The system combines policy-document retrieval, deterministic rule
-checks, and an LLM-generated explanation. The LLM is not the authority
-for deadlines, eligibility, or appeal rights; those must be grounded in
-the project's rule data and supporting policy evidence.
+> **Core Principle: AI explains, but rules decide.**
 
-## Project objectives
+## 1. Problem Statement
 
--   Explain claim rejection issues in clear language.
--   Retrieve relevant policy passages from official scheme documents.
--   Distinguish beneficiary grievance routes from provider-specific
-    recourse.
--   Apply deterministic rules and deadline calculations where the source
-    material supports them.
--   Return explanations with supporting evidence and citations.
--   Avoid presenting uncertain or unsupported policy interpretations as
-    confirmed facts.
+Under AB-PMJAY, claim rejection and grievance redressal involve multiple guidelines, operational procedures, and policy documents.
 
-## User roles
+Understanding why a claim was rejected can be difficult because:
 
-The system currently models two roles:
+- Relevant information is distributed across multiple official documents.
+- Policy language can be difficult for beneficiaries and healthcare providers to understand.
+- Missing documents and procedural requirements can affect claim processing.
+- Grievance procedures involve different authorities and escalation mechanisms.
 
--   **Beneficiary** --- a patient or scheme beneficiary seeking an
-    explanation or help with a grievance.
--   **Provider** --- a hospital or other authorized provider seeking
-    information about provider-side claim processes.
+This project aims to make policy information easier to understand while keeping decisions grounded in documented rules and evidence.
 
-The role must represent whose rights or process are being evaluated. A
-beneficiary asking about a hospital's rejected claim must not
-automatically be given provider-only appeal rights.
+## 2. Project Objectives
 
-## High-level architecture
+- Collect and process official AB-PMJAY policy documents.
+- Maintain document versions and detect changes in source documents.
+- Retrieve relevant policy passages using hybrid information retrieval.
+- Apply deterministic rules for structured decisions.
+- Generate understandable explanations using a language model.
+- Provide supporting policy references and possible grievance or corrective steps.
+- Validate generated responses against retrieved evidence.
 
-``` text
-User question
-    |
-    v
-Identify role and claim context
-    |
-    +------------------------------+
-    |                              |
-    v                              v
-Deterministic rule lookup      Policy evidence retrieval
-    |                              |
-    |                         +----+----+
-    |                         |         |
-    |                         v         v
-    |                    Semantic    Keyword
-    |                    retrieval   retrieval
-    |                         |         |
-    |                         +----+----+
-    |                              |
-    |                         Rank fusion
-    |                              |
-    +--------------+---------------+
-                   |
-                   v
-          LLM explanation
-                   |
-                   v
-       Validation against rules
-          and retrieved evidence
-                   |
-          +--------+--------+
-          |                 |
-          v                 v
-     Supported answer   Abstain / qualify
+## 3. System Architecture
+
+The system follows an evidence-grounded retrieval and decision-making architecture.
+
+```text
+             User Query / Claim Context
+                       |
+                       v
+             Query Processing
+                       |
+             +---------+---------+
+             |                   |
+             v                   v
+       Policy Retrieval     Deterministic
+       (PostgreSQL)          Rule Engine
+             |                   |
+             v                   |
+      Hybrid Retrieval           |
+             |                   |
+             v                   |
+      Relevant Policy            |
+         Evidence                |
+             |                   |
+             +---------+---------+
+                       |
+                       v
+               Response Generation
+                       |
+                       v
+                Validation Gate
+                       |
+                       v
+          Explanation + Evidence +
+             Possible Next Steps
 ```
 
-## Main components
+### 3.1 Document Acquisition
 
-### 1. Policy acquisition and processing
+The acquisition component collects policy documents from official sources.
 
-The acquisition pipeline collects policy and guideline documents from
-configured sources. Documents are processed into text and divided into
-retrievable chunks. Source metadata such as document title, URL, page
-number, clause, effective date, and status should be retained so that
-retrieved passages can be traced back to their origin.
+Implemented capabilities include:
 
-Always verify that a source is official, current, and applicable before
-treating it as authoritative. A newly discovered or downloaded document
-is not automatically an approved policy source.
+- Web-based PDF discovery.
+- Document URL collection and deduplication.
+- Document metadata and SHA-256 hashing.
+- HTTP change detection using ETag and Last-Modified headers.
+- Conditional requests to avoid unnecessary downloads.
+- Preservation of previous document versions.
+- Tracking of missing and reappearing documents.
 
-### 2. Hybrid retrieval
+### 3.2 PDF Processing and Chunking
 
-The retrieval layer uses:
+Collected PDF documents are processed to extract useful policy information.
 
--   **FastEmbed** to generate text embeddings.
--   **PostgreSQL with pgvector** to store and search embedding vectors.
--   **PostgreSQL full-text search** (`tsvector`) for keyword-based
-    retrieval.
--   **Reciprocal Rank Fusion (RRF)** to combine semantic and keyword
-    rankings.
+The processing pipeline includes:
 
-The retriever is implemented in `src/database/pg_retriever.py`.
+- PDF text extraction.
+- Page-level content extraction.
+- Text cleaning and noise filtering.
+- Document chunking with overlap.
+- Clause identification.
+- Metadata preservation, including document title, URL, page number, and effective date where available.
 
-The configured embedding model is:
+The processed chunks are stored in JSONL format for database ingestion.
 
-``` text
-BAAI/bge-small-en-v1.5
-```
+### 3.3 Knowledge Base
 
-This model produces 384-dimensional embeddings. The same model and
-compatible preprocessing must be used for both document chunks and user
-queries.
+The system uses PostgreSQL with the pgvector extension.
 
-**Important:** If the embedding model is changed, re-embed every stored
-chunk before using semantic search. Two models can both produce
-384-dimensional vectors while their vectors remain incompatible. Do not
-mix embeddings from different models in the same retrieval index.
+The knowledge base stores:
 
-### 3. Deterministic rules
+- Document identifiers.
+- Source titles and URLs.
+- Page numbers.
+- Clause information.
+- Policy content.
+- Document status.
+- Code tags.
+- Vector embeddings.
+- Full-text search representations.
 
-Rules are used for policy decisions that should not be left to free-form
-LLM generation, such as role applicability and supported deadline
-calculations.
+Vector embeddings are generated using:
 
-Rules should be traceable to their source document and page or clause.
-Rules marked for review or affected by conflicting source material must
-be treated as uncertain rather than presented as settled policy.
+`BAAI/bge-small-en-v1.5`
 
-### 4. Explanation generation
+The database supports vector similarity search and PostgreSQL full-text search.
 
-The LLM uses the retrieved evidence and applicable rule results to
-explain the issue in accessible language. It should not invent rejection
-codes, policy requirements, appeal rights, deadlines, or citations.
+### 3.4 Three-Channel Hybrid Retrieval
 
-### 5. Validation
+The retrieval component combines three retrieval channels.
 
-The validation layer checks the generated response against the available
-rule results and retrieved evidence. Unsupported claims should be
-removed, qualified, or blocked rather than presented as facts.
+**1. Semantic Retrieval**
 
-## Technology stack
+Uses vector similarity to identify passages that are conceptually related to the user's query, even when the wording differs.
 
--   Python
--   FastEmbed
--   `BAAI/bge-small-en-v1.5` embedding model
--   PostgreSQL
--   pgvector
--   PostgreSQL full-text search
--   Psycopg
--   LangGraph
--   OpenAI-compatible LLM integration
--   Streamlit
--   Pytest
+**2. Full-Text Retrieval**
 
-See `requirement.txt` for the project's Python dependencies.
+Uses PostgreSQL full-text search to identify passages containing relevant query terms.
 
-## Repository layout
+**3. Phrase-Based Retrieval**
 
-The main project areas include:
+Generates adjacent meaningful word pairs from the query and searches for matching phrases using PostgreSQL's `phraseto_tsquery`.
 
-``` text
-.
-├── app/                  # Application interface and application components
-├── src/                  # Core source code
-│   └── database/         # PostgreSQL, pgvector, and hybrid retrieval
-├── tests/                # Automated tests
-├── tools/                # Supporting tools
-├── data/                 # Processed project data (if present locally)
-├── main.py               # Project entry point
-├── requirement.txt       # Python dependencies
-└── README.md             # Project documentation
-```
+This helps retrieve policy passages containing specific terminology and expressions.
 
-The exact contents may evolve as the project develops.
+**Reciprocal Rank Fusion (RRF)** combines the rankings from all three channels into a unified ranking.
 
-## Setup
+The objective is to improve retrieval quality by combining semantic similarity, keyword matching, and phrase-level matching.
 
-### 1. Clone or open the repository
+### 3.5 Deterministic Rule Engine
 
-Open a terminal in the project root directory.
+The rule engine handles structured policy conditions independently of language-model generation.
 
-### 2. Create and activate a virtual environment
+It is designed to evaluate applicable rules, including:
 
-For Linux:
+- Claim-related requirements.
+- Responsible authorities and roles.
+- Procedural conditions.
+- Grievance redressal mechanisms.
+- Escalation procedures.
+- Applicable timelines and deadlines.
 
-``` bash
-python3 -m venv .venv
-source .venv/bin/activate
-```
+The rule engine provides a structured basis for decisions rather than allowing the language model to independently determine policy outcomes.
 
-If you already use a project virtual environment, activate that
-environment instead of creating another one.
+### 3.6 Response Generation
 
-### 3. Install dependencies
+The language model uses retrieved policy evidence and structured rule results to generate understandable explanations.
 
-``` bash
-python -m pip install --upgrade pip
-python -m pip install -r requirement.txt
-```
+Expected response components include:
 
-Check the installed dependency consistency:
+- Explanation of the relevant claim issue.
+- Applicable policy requirements.
+- Supporting document references.
+- Possible corrective actions.
+- Relevant grievance or escalation procedures.
 
-``` bash
-python -m pip check
-```
+The language model is responsible for explaining the evidence, not inventing policy rules.
 
-Resolve any reported dependency conflicts before running the
-application. Avoid installing unrelated embedding libraries unless the
-project code or dependency list requires them.
+### 3.7 Validation Gate
 
-### 4. Configure environment variables
+A validation component checks generated responses before they are returned.
 
-Create or update a local `.env` file using the variables required by the
-application and its LLM integration.
+Its responsibilities include:
 
--   Keep API keys and credentials private.
--   Do not commit `.env` to Git.
--   Do not overwrite an existing `.env` when updating project files.
--   If `DATABASE_URL` is configured, the retriever uses that database
-    connection.
--   If no database URL is supplied, the current retriever code attempts
-    to use its embedded PostgreSQL configuration.
+- Checking citation references against retrieved evidence.
+- Filtering unsupported citations.
+- Verifying rule-related information.
+- Preventing unsupported conclusions.
+- Abstaining when sufficient evidence is unavailable.
 
-Use the variable names expected by the current application code; do not
-assume that an example variable name is supported until it is verified
-in the source.
+Citation existence alone does not establish that every generated statement is semantically supported. Stronger factual-claim verification remains an important evaluation objective.
 
-## Database and embedding setup
+### 3.8 Bounded Agentic Retrieval
 
-The retriever defines these project paths:
+The system also includes a bounded retrieval-retry workflow using LangGraph.
 
--   Schema: `src/database/schema.sql`
--   Processed chunks: `data/processed/chunks.jsonl`
--   FastEmbed cache: `~/.fastembed_cache`
--   Embedded PostgreSQL data directory: `~/.pmjay_pgdata`
+When the initial retrieval is insufficient, the workflow can attempt a corrective query and retrieve evidence again.
 
-The retriever provides methods to initialize the schema and ingest
-processed chunks. The module also contains a direct execution example:
+The retry process is bounded to avoid uncontrolled retrieval loops.
 
-``` bash
-python -m src.database.pg_retriever
-```
+## 4. Technology Stack
 
-Run this only after checking the database configuration and confirming
-that the processed chunks file exists. The module's direct execution
-path initializes the schema and ingests chunks; it is not merely a
-read-only test.
+| Component | Technology |
+|---|---|
+| Programming Language | Python |
+| Database | PostgreSQL |
+| Vector Database Extension | pgvector |
+| Embedding Model | BAAI/bge-small-en-v1.5 |
+| Vector Search | pgvector |
+| Keyword Search | PostgreSQL Full-Text Search |
+| Ranking | Reciprocal Rank Fusion |
+| PDF Processing | PyMuPDF |
+| Embedding Generation | FastEmbed |
+| Agentic Workflow | LangGraph |
+| Interface | Streamlit |
 
-When using `BAAI/bge-small-en-v1.5` for the first time, FastEmbed may
-need to download the model. Ensure that the machine can access the model
-repository, or that the model is already available in the local cache.
-The code first attempts local-only loading and then retries without that
-restriction if loading fails.
+## 5. Project Workflow
 
-If you previously ingested vectors using
-`sentence-transformers/all-MiniLM-L6-v2`, regenerate the embeddings for
-all chunks using `BAAI/bge-small-en-v1.5` before relying on semantic
-retrieval. Back up any important database data before re-ingestion or
-database changes.
+1. Discover official policy documents.
+2. Download documents and maintain their metadata.
+3. Detect document changes and preserve previous versions.
+4. Extract text from PDFs.
+5. Clean and divide content into overlapping chunks.
+6. Generate embeddings and store chunks in PostgreSQL.
+7. Process user queries through hybrid retrieval.
+8. Retrieve relevant policy evidence.
+9. Evaluate applicable deterministic rules.
+10. Generate an explanation using the retrieved evidence and rule results.
+11. Validate the response and return the explanation with supporting references.
 
-## Running the application
+## 6. Evaluation
 
-The repository's application entry point and launch command should be
-confirmed against the current `main.py` and `app/` files.
+The project includes a gold evaluation dataset and benchmark scripts for measuring retrieval relevance and ranking quality.
 
-For example, if `main.py` is the Streamlit application entry point,
-launch it with:
+### 6.1 Retrieval Metrics
 
-``` bash
-python -m streamlit run main.py
-```
+The current retrieval evaluation uses:
 
-If the application is launched through a different module or script, use
-that project's configured entry point instead.
+- **Recall@5 and Recall@10:** Whether judged relevant evidence appears within the top five or ten retrieved passages.
+- **Mean Reciprocal Rank (MRR):** How highly the first directly relevant passage is ranked.
+- **Normalized Discounted Cumulative Gain (NDCG@5):** Ranking quality while accounting for graded relevance.
 
-## Tests
+The gold dataset currently contains four initial test cases covering:
 
-Run the automated tests from the project root:
+- Claim rejection due to an incomplete discharge summary.
+- Grievance redressal after claim rejection.
+- Hospital documentation for implant procedures.
+- Intraocular lens barcode information for cataract surgery claims.
 
-``` bash
-python -m pytest
-```
+Relevance judgments distinguish direct evidence (grade 2) from supporting evidence (grade 1). The current dataset is a small diagnostic set and is not an exhaustive representation of all relevant passages in the knowledge base.
 
-A passing test suite helps verify code behavior, but it does not by
-itself prove that policy interpretations are legally or operationally
-correct. Policy rules and source documents require separate review.
+### 6.2 Query Reformulation Experiments
 
-## Important policy and safety considerations
+Experiments compared the original user query with two manually written alternatives for each test case.
 
--   Pre-authorisation rejection and post-treatment claim rejection are
-    different events.
--   Provider-side appeal rights must not be presented as beneficiary
-    rights.
--   Beneficiary grievance procedures and provider recourse procedures
-    must remain distinct.
--   A deadline must be calculated from the correct source-defined anchor
-    event. Do not assume every deadline starts on the rejection date.
--   Treat conflicting, outdated, incomplete, or review-pending source
-    material cautiously.
--   Every material policy explanation should be supported by traceable
-    evidence.
--   If the evidence or rule set is insufficient, the system should
-    clearly communicate uncertainty or abstain.
+The third query variant used more policy-oriented terminology and produced the following macro-average results:
 
-## Git hygiene
+| Metric | Original Query | Policy-Oriented Variant |
+|---|---:|---:|
+| Recall@5 | 0.7500 | 0.8333 |
+| Recall@10 | 0.7500 | 0.9167 |
+| MRR | 0.7500 | 0.8125 |
+| NDCG@5 | 0.7135 | 0.7495 |
 
-Before committing changes:
+The policy-oriented variant improved all four metrics on this initial four-case benchmark. In particular, it retrieved the direct implant documentation passage at rank 1 for a case where the original query did not retrieve that passage in the top 10.
 
-``` bash
-git status
-```
+A separate multi-query RRF experiment combined the original query and both alternatives. Its macro-average results were:
 
-Review the files being staged. Do not commit:
+| Metric | Original Query | Multi-Query RRF |
+|---|---:|---:|
+| Recall@5 | 0.7500 | 0.6667 |
+| Recall@10 | 0.7500 | 0.9167 |
+| MRR | 0.7500 | 0.6562 |
+| NDCG@5 | 0.7135 | 0.6095 |
 
--   `.env` files or API keys
--   Virtual environments such as `.venv/` or `project/`
--   Local database files or database data directories
--   Model caches
--   Temporary logs or generated files that are not intended to be
-    version-controlled
+Although multi-query RRF improved Recall@10, it reduced Recall@5, MRR, and NDCG@5. This indicates that adding more query result lists can increase evidence coverage while also pushing relevant passages lower in the ranking.
 
-Stage only the intended source, test, configuration, and documentation
-files.
+**Interpretation and limitation:** These reformulations were manually authored with knowledge of the policy wording and relevant passages. The results are preliminary and should not be treated as proof of general performance. A larger benchmark with independently prepared queries and relevance judgments is needed before drawing broader conclusions. The experiments are diagnostic; policy-aware reformulation and adaptive query selection are not yet established as generally effective components of the production retrieval pipeline.
 
-## Project status
+### 6.3 Further Evaluation Requirements
 
-This README describes the intended integrated architecture and the
-configuration visible in the project context. Confirm launch commands,
-environment-variable names, current rule-table contents, and database
-behavior against the checked-out source before treating this document as
-an exhaustive deployment guide.
+Further evaluation should measure:
+
+- Retrieval relevance and ranking quality on a larger, more diverse test set.
+- Evidence coverage across multi-part questions.
+- Citation correctness and factual-claim support.
+- Rule correctness.
+- Response grounding.
+- Abstention when evidence is insufficient.
+- Performance on queries written in ordinary beneficiary language, not only policy terminology.
+
+An important evaluation requirement is distinguishing between a response that contains valid citations and one that contains no citations at all.
+
+## 7. Important Design Principles
+
+**Evidence before explanation**
+
+Responses should be grounded in retrieved policy documents.
+
+**Rules before generated conclusions**
+
+Deterministic rules handle structured policy decisions.
+
+**Traceability**
+
+Supporting evidence should include document and page references.
+
+**Controlled generation**
+
+The language model should explain verified information rather than independently inventing policy requirements.
+
+**Uncertainty awareness**
+
+The system should acknowledge insufficient or conflicting evidence instead of presenting unsupported conclusions.
+
+## 8. Current Development Status
+
+The project has implemented the major components of document acquisition, PDF processing, knowledge-base construction, hybrid retrieval, deterministic rules, response validation, and bounded retrieval retry.
+
+Current development and evaluation focus on:
+
+- Expanding the retrieval gold dataset beyond the initial four diagnostic cases.
+- Investigating policy-aware query reformulation and when a retrieval retry is warranted.
+- Improving evidence coverage without degrading top-ranked evidence.
+- Improving citation validation and factual-claim support.
+- Testing deterministic rule correctness.
+- Evaluating end-to-end response reliability.
+- Handling missing, outdated, or conflicting policy evidence.
+
+The current experiments show that a manually written policy-oriented query can improve retrieval on some cases, while unconditional multi-query RRF can harm ranking quality. The existing single-query hybrid retriever remains the baseline; these findings have not yet justified replacing it with unconditional multi-query retrieval.
+
+## 9. Limitations
+
+- Retrieved evidence does not automatically establish that a claim rejection is legally or procedurally justified.
+- Some policy requirements apply only to specific procedures or circumstances.
+- Document publication dates and effective dates are not necessarily the same.
+- Scanned PDFs may require additional OCR processing.
+- Similar policy passages across multiple documents can affect retrieval ranking.
+- Generated explanations require evidence validation and careful evaluation.
+
+## 10. Project Vision
+
+The objective is to build a transparent, evidence-grounded assistant that helps users understand AB-PMJAY claim-related issues and navigate grievance redressal procedures.
+
+The system is intended to support understanding and access to policy information, not replace the authorities responsible for official claim decisions.
