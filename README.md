@@ -1,362 +1,360 @@
 # AB-PMJAY Claim Rejection and Grievance Assistant
 
-An evidence-grounded intelligent assistant designed to help understand claim rejections and grievance redressal under **Ayushman Bharat – Pradhan Mantri Jan Arogya Yojana (AB-PMJAY)**.
+An evidence-grounded assistant that helps beneficiaries and hospitals understand **claim rejections** and **grievance redressal** under **Ayushman Bharat – Pradhan Mantri Jan Arogya Yojana (AB-PMJAY)**.
 
-The system retrieves relevant policy documents, identifies applicable rules, and generates explanations with supporting evidence and possible next steps.
+It retrieves relevant policy passages, applies verified deterministic rules, and generates a plain-language explanation with supporting references and possible next steps.
 
-> **Core Principle: AI explains, but rules decide.**
+> **Core principle: AI explains, but rules decide.**
+
+---
+
+## Table of Contents
+
+1. [Problem Statement](#1-problem-statement)
+2. [Objectives](#2-objectives)
+3. [System Architecture](#3-system-architecture)
+4. [Development Phases](#4-development-phases)
+5. [Technology Stack](#5-technology-stack)
+6. [Project Structure](#6-project-structure)
+7. [Setup and Usage](#7-setup-and-usage)
+8. [Evaluation](#8-evaluation)
+9. [Design Principles](#9-design-principles)
+10. [Current Status](#10-current-status)
+11. [Limitations](#11-limitations)
+12. [Vision](#12-vision)
+
+---
 
 ## 1. Problem Statement
 
-Under AB-PMJAY, claim rejection and grievance redressal involve multiple guidelines, operational procedures, and policy documents.
-
-Understanding why a claim was rejected can be difficult because:
+Claim rejection and grievance handling under AB-PMJAY span many guidelines, procedures and policy documents. Understanding why a claim was rejected is difficult because:
 
 - Relevant information is distributed across multiple official documents.
-- Policy language can be difficult for beneficiaries and healthcare providers to understand.
-- Missing documents and procedural requirements can affect claim processing.
-- Grievance procedures involve different authorities and escalation mechanisms.
+- Policy language is hard for beneficiaries and healthcare providers to follow.
+- Missing documents and procedural requirements affect claim processing.
+- Grievance procedures involve different authorities and escalation levels.
 
-This project aims to make policy information easier to understand while keeping decisions grounded in documented rules and evidence.
+This project makes policy information easier to understand while keeping every answer grounded in documented rules and evidence.
 
-## 2. Project Objectives
+## 2. Objectives
 
 - Collect and process official AB-PMJAY policy documents.
 - Maintain document versions and detect changes in source documents.
 - Retrieve relevant policy passages using hybrid information retrieval.
-- Apply deterministic rules for structured decisions.
+- Apply deterministic rules for structured decisions (deadlines, authorities, recourse).
 - Generate understandable explanations using a language model.
 - Provide supporting policy references and possible grievance or corrective steps.
-- Validate generated responses against retrieved evidence.
+- Validate generated responses against retrieved evidence, and abstain when evidence is insufficient.
+
+---
 
 ## 3. System Architecture
 
-The system follows an evidence-grounded retrieval and decision-making architecture.
+### 3.1 End-to-end flow
 
-```text
-             User Query / Claim Context
-                       |
-                       v
-             Query Processing
-                       |
-             +---------+---------+
-             |                   |
-             v                   v
-       Policy Retrieval     Deterministic
-       (PostgreSQL)          Rule Engine
-             |                   |
-             v                   |
-      Hybrid Retrieval           |
-             |                   |
-             v                   |
-      Relevant Policy            |
-         Evidence                |
-             |                   |
-             +---------+---------+
-                       |
-                       v
-               Response Generation
-                       |
-                       v
-                Validation Gate
-                       |
-                       v
-          Explanation + Evidence +
-             Possible Next Steps
+```mermaid
+flowchart TD
+    U["User query + structured intake<br/>(role, issue, hospital status, event dates, grievance status)"]
+    U --> QP["Query processing"]
+
+    QP --> HR
+    QP --> RE
+
+    subgraph EV["Evidence path"]
+        HR["Hybrid retrieval<br/>semantic + full-text + phrase<br/>fused with RRF"]
+        KB[("PostgreSQL + pgvector<br/>policy chunks")]
+        KB --> HR
+    end
+
+    subgraph RU["Rule path"]
+        RE["Deterministic rule engine<br/>rule matching + deadline calculation"]
+        RT[("Verified rules table")]
+        RT --> RE
+    end
+
+    HR --> GEN["LLM response generation<br/>explains retrieved evidence and rule results"]
+    RE --> GEN
+
+    GEN -->|"evidence missing or weak"| RW["Rewrite query<br/>(one bounded retry, LangGraph)"]
+    RW --> HR
+
+    GEN --> VG["Validation gate<br/>checks citations and rules, or abstains"]
+    RE --> VG
+    VG --> OUT["Explanation + evidence with page references + next steps"]
 ```
 
-### 3.1 Document Acquisition
+### 3.2 Text version of the diagram
 
-The acquisition component collects policy documents from official sources.
+```text
+              User query + structured intake facts
+                              |
+                              v
+                      Query processing
+                              |
+             +----------------+----------------+
+             |                                 |
+             v                                 v
+   Hybrid retrieval                  Deterministic rule engine
+   (PostgreSQL + pgvector)           (rules table + deadlines)
+   semantic + full-text + phrase               |
+   fused with RRF                              |
+             |                                 |
+             +----------------+----------------+
+                              |
+                              v
+                 LLM explanation generation  <---+
+                              |                  | one bounded retry:
+                  evidence weak? ----------------+ rewrite query, retrieve again
+                              |
+                              v
+                       Validation gate
+                              |
+                              v
+        Explanation + evidence (document, page) + next steps
+```
 
-Implemented capabilities include:
+### 3.3 Document acquisition
 
-- Web-based PDF discovery.
-- Document URL collection and deduplication.
+Collects policy documents from official sources.
+
+- Web-based PDF discovery, URL collection and deduplication.
 - Document metadata and SHA-256 hashing.
 - HTTP change detection using ETag and Last-Modified headers.
 - Conditional requests to avoid unnecessary downloads.
 - Preservation of previous document versions.
 - Tracking of missing and reappearing documents.
 
-### 3.2 PDF Processing and Chunking
+### 3.4 PDF processing and chunking
 
-Collected PDF documents are processed to extract useful policy information.
-
-The processing pipeline includes:
-
-- PDF text extraction.
-- Page-level content extraction.
+- PDF text extraction (page level) using `pypdf`.
 - Text cleaning and noise filtering.
-- Document chunking with overlap.
-- Clause identification.
-- Metadata preservation, including document title, URL, page number, and effective date where available.
+- Chunking with overlap and clause identification.
+- Metadata preserved: document title, URL, page number, effective date where available.
+- Output stored as JSONL (`data/processed/chunks.jsonl`, about 6,000 chunks) for database ingestion.
 
-The processed chunks are stored in JSONL format for database ingestion.
+### 3.5 Knowledge base
 
-### 3.3 Knowledge Base
+PostgreSQL with the **pgvector** extension. Each chunk stores its document identifier, source title and URL, page number, clause information, content, status, code tags, a 384-dimension embedding (`BAAI/bge-small-en-v1.5`) and a generated full-text search vector. The schema uses an HNSW index for vector search and a GIN index for code tags.
 
-The system uses PostgreSQL with the pgvector extension.
+### 3.6 Three-channel hybrid retrieval
 
-The knowledge base stores:
+| Channel | Method | Strength |
+|---|---|---|
+| Semantic | pgvector similarity on embeddings | Finds related meaning even when wording differs |
+| Full-text | PostgreSQL full-text search | Matches key query terms |
+| Phrase | Adjacent word pairs searched with `phraseto_tsquery` | Matches specific policy terminology |
 
-- Document identifiers.
-- Source titles and URLs.
-- Page numbers.
-- Clause information.
-- Policy content.
-- Document status.
-- Code tags.
-- Vector embeddings.
-- Full-text search representations.
+**Reciprocal Rank Fusion (RRF)** merges the three rankings into one list.
 
-Vector embeddings are generated using:
+### 3.7 Deterministic rule engine
 
-`BAAI/bge-small-en-v1.5`
+Structured policy conditions are evaluated independently of the language model. The rules table currently holds **14 rules** covering, for example:
 
-The database supports vector similarity search and PostgreSQL full-text search.
+- Claim document submission windows (including offline or poor-connectivity cases).
+- Claim turnaround and pre-authorization deemed-approval conditions.
+- Provider-side grievance and appeal windows.
+- Beneficiary grievance timelines and escalation to district, state and national grievance committees.
 
-### 3.4 Three-Channel Hybrid Retrieval
+Each rule records its authority, applicable role, deadline value and unit, anchor event, allowed recourse, escalation target and source document, page and verification status. **Deadlines are calculated only when the required event date is available and the rule is verified.**
 
-The retrieval component combines three retrieval channels.
+### 3.8 Response generation
 
-**1. Semantic Retrieval**
+The language model receives retrieved passages and structured rule results, and produces: an explanation of the claim issue, applicable requirements, supporting references, possible corrective actions, and relevant grievance or escalation steps. It explains the evidence; it does not invent policy rules. LLM access uses an OpenAI-compatible client (Groq or Gemini endpoints are configurable).
 
-Uses vector similarity to identify passages that are conceptually related to the user's query, even when the wording differs.
+### 3.9 Validation gate
 
-**2. Full-Text Retrieval**
+Before a response is returned, the gate:
 
-Uses PostgreSQL full-text search to identify passages containing relevant query terms.
+- Checks citation references against retrieved evidence and removes unsupported citations.
+- Verifies rule-related information and blocks unsupported deadline or recourse guidance.
+- Prevents unsupported conclusions and abstains when evidence is insufficient.
 
-**3. Phrase-Based Retrieval**
+> A citation that exists does not prove that every generated sentence is semantically supported. Stronger factual-claim verification remains an evaluation objective.
 
-Generates adjacent meaningful word pairs from the query and searches for matching phrases using PostgreSQL's `phraseto_tsquery`.
+### 3.10 Bounded agentic retrieval
 
-This helps retrieve policy passages containing specific terminology and expressions.
+A LangGraph workflow with nodes `lookup_rules` → `retrieve_evidence` → `generate_explanation` → (`rewrite_query` → `retrieve_evidence`, at most once) → `validate_gate`. The retry is bounded to one corrective reformulation to avoid uncontrolled loops.
 
-**Reciprocal Rank Fusion (RRF)** combines the rankings from all three channels into a unified ranking.
+---
 
-The objective is to improve retrieval quality by combining semantic similarity, keyword matching, and phrase-level matching.
+## 4. Development Phases
 
-### 3.5 Deterministic Rule Engine
+| Phase | Workflow | What it adds |
+|---|---|---|
+| Phase 1 | Plain RAG | Hybrid retrieval and LLM explanation |
+| Phase 2 | Deterministic rules + validation gate | Rule matching, deadline calculation, citation and rule validation |
+| Phase 3 | Bounded agentic RAG | Structured fact intake, one corrective query retry, verified-rule grounding |
 
-The rule engine handles structured policy conditions independently of language-model generation.
+The Streamlit app lets you run and compare all three workflows.
 
-It is designed to evaluate applicable rules, including:
+**Phase 3 implemented components:** structured fact intake, deterministic rule matching, deadline calculation, hybrid policy retrieval, bounded agentic retrieval, LLM-based explanation, and validation gate.
 
-- Claim-related requirements.
-- Responsible authorities and roles.
-- Procedural conditions.
-- Grievance redressal mechanisms.
-- Escalation procedures.
-- Applicable timelines and deadlines.
+---
 
-The rule engine provides a structured basis for decisions rather than allowing the language model to independently determine policy outcomes.
-
-### 3.6 Response Generation
-
-The language model uses retrieved policy evidence and structured rule results to generate understandable explanations.
-
-Expected response components include:
-
-- Explanation of the relevant claim issue.
-- Applicable policy requirements.
-- Supporting document references.
-- Possible corrective actions.
-- Relevant grievance or escalation procedures.
-
-The language model is responsible for explaining the evidence, not inventing policy rules.
-
-### 3.7 Validation Gate
-
-A validation component checks generated responses before they are returned.
-
-Its responsibilities include:
-
-- Checking citation references against retrieved evidence.
-- Filtering unsupported citations.
-- Verifying rule-related information.
-- Preventing unsupported conclusions.
-- Abstaining when sufficient evidence is unavailable.
-
-Citation existence alone does not establish that every generated statement is semantically supported. Stronger factual-claim verification remains an important evaluation objective.
-
-### 3.8 Bounded Agentic Retrieval
-
-The system also includes a bounded retrieval-retry workflow using LangGraph.
-
-When the initial retrieval is insufficient, the workflow can attempt a corrective query and retrieve evidence again.
-
-The retry process is bounded to avoid uncontrolled retrieval loops.
-## 3.9 Phase 3: Bounded Agentic RAG Workflow
-
-The system implements a bounded agentic RAG workflow that combines policy retrieval, deterministic rule matching, LLM-based explanation generation, and evidence validation.
-
-   ## Implemented Components
-
-- **Structured Fact Intake:** Collects the user's role, issue category, hospital empanelment status, incident timing, and grievance registration status.
-- **Deterministic Rule Matching:** Matches policy rules using user role, query information, and structured intake facts.
-- **Deadline Calculation:** Calculates deadlines only when the required event date/time is available and the corresponding rule is verified in the policy corpus.
-- **Hybrid Policy Retrieval:** Uses PostgreSQL with pgvector-based semantic retrieval and keyword-based retrieval.
-- **Bounded Agentic Retrieval:** Supports one corrective query reformulation and retrieval attempt when the initial evidence is missing or insufficiently relevant.
-- **LLM-Based Explanation:** Generates explanations using the retrieved policy passages.
-- **Validation Gate:** Validates citations and applies verified deterministic rules to prevent unsupported deadline and recourse guidance.
-
-    ## Current Evaluation Status
-
-- Python compilation successful for the updated Phase 3 workflow and deadline calculator.
-- 30 existing tests passed across validation, rule matching, deadline calculation, rule grounding, and gold-case metadata.
-- End-to-end terminal intake and Phase 3 execution completed successfully.
-- Relevant policy retrieval and evidence-grounded response quality remain under evaluation.
-
-    ### Design Principle
-
-**AI explains, but rules decide.**
-
-The LLM is responsible for explaining policy information, while verified deterministic rules govern applicable procedural guidance and deadline calculations.
-
-## 4. Technology Stack
+## 5. Technology Stack
 
 | Component | Technology |
 |---|---|
-| Programming Language | Python |
-| Database | PostgreSQL |
-| Vector Database Extension | pgvector |
-| Embedding Model | BAAI/bge-small-en-v1.5 |
-| Vector Search | pgvector |
-| Keyword Search | PostgreSQL Full-Text Search |
+| Language | Python |
+| Database | PostgreSQL (embedded server via `embedded-postgres`) |
+| Vector search | pgvector (HNSW index) |
+| Keyword search | PostgreSQL full-text search |
+| Embedding model | BAAI/bge-small-en-v1.5 via FastEmbed |
 | Ranking | Reciprocal Rank Fusion |
-| PDF Processing | PyMuPDF |
-| Embedding Generation | FastEmbed |
-| Agentic Workflow | LangGraph |
+| PDF processing | pypdf |
+| Agentic workflow | LangGraph |
+| LLM access | OpenAI-compatible client (Groq / Gemini) |
 | Interface | Streamlit |
+| Testing | pytest |
 
-## 5. Project Workflow
+---
 
-1. Discover official policy documents.
-2. Download documents and maintain their metadata.
-3. Detect document changes and preserve previous versions.
-4. Extract text from PDFs.
-5. Clean and divide content into overlapping chunks.
-6. Generate embeddings and store chunks in PostgreSQL.
-7. Process user queries through hybrid retrieval.
-8. Retrieve relevant policy evidence.
-9. Evaluate applicable deterministic rules.
-10. Generate an explanation using the retrieved evidence and rule results.
-11. Validate the response and return the explanation with supporting references.
+## 6. Project Structure
 
-## 6. Evaluation
+```text
+intelligent-system/
+├── main.py                     # Runs the document acquisition scraper
+├── app/
+│   └── streamlit_app.py        # Web interface (Phase 1 / 2 / 3)
+├── src/
+│   ├── acquisition/            # Scraper, manifest, change detection
+│   ├── processing/             # PDF extraction and chunking
+│   ├── database/               # Schema, rules SQL, hybrid retriever
+│   ├── rules/                  # Deadline calculator, validation gate
+│   ├── rag/                    # Workflows (phase 1/2/3), LLM client, contracts
+│   ├── intake/                 # Terminal structured-fact intake
+│   ├── eval/                   # Phase benchmarks and gold-case runner
+│   ├── evaluation/             # Retrieval metrics and query experiments
+│   └── utils/                  # Hashing utilities
+├── data/
+│   ├── raw/                    # Downloaded policy PDFs
+│   ├── processed/              # chunks.jsonl
+│   ├── metadata/               # Manifest, discovery and change audit
+│   └── eval/                   # retrieval_gold.json, gold_cases.json
+└── tests/                      # Unit tests
+```
 
-The project includes a gold evaluation dataset and benchmark scripts for measuring retrieval relevance and ranking quality.
+---
 
-### 6.1 Retrieval Metrics
+## 7. Setup and Usage
 
-The current retrieval evaluation uses:
+### 7.1 Install
 
-- **Recall@5 and Recall@10:** Whether judged relevant evidence appears within the top five or ten retrieved passages.
-- **Mean Reciprocal Rank (MRR):** How highly the first directly relevant passage is ranked.
-- **Normalized Discounted Cumulative Gain (NDCG@5):** Ranking quality while accounting for graded relevance.
+```bash
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirement.txt
+```
 
-The gold dataset currently contains four initial test cases covering:
+### 7.2 Configure the LLM
 
-- Claim rejection due to an incomplete discharge summary.
-- Grievance redressal after claim rejection.
-- Hospital documentation for implant procedures.
-- Intraocular lens barcode information for cataract surgery claims.
+Create a `.env` file in the project root (**never commit this file or share your API key**):
 
-Relevance judgments distinguish direct evidence (grade 2) from supporting evidence (grade 1). The current dataset is a small diagnostic set and is not an exhaustive representation of all relevant passages in the knowledge base.
+```env
+GROQ_API_KEY=your_key_here
+LLM_BASE_URL=https://api.groq.com/openai/v1
+LLM_MODEL=openai/gpt-oss-120b
+# For Gemini instead: set GEMINI_API_KEY and the Gemini OpenAI-compatible base URL and model
+```
 
-### 6.2 Query Reformulation Experiments
+### 7.3 Build the knowledge base
 
-Experiments compared the original user query with two manually written alternatives for each test case.
+```bash
+python main.py                              # discover and download policy PDFs
+python -m src.acquisition.build_manifest    # build the document manifest
+python -m src.processing.pdf_processor      # extract text and create chunks.jsonl
+python -m src.database.pg_retriever         # start the embedded PostgreSQL, ingest chunks (see file for options)
+```
 
-The third query variant used more policy-oriented terminology and produced the following macro-average results:
+### 7.4 Run the application
 
-| Metric | Original Query | Policy-Oriented Variant |
-|---|---:|---:|
-| Recall@5 | 0.7500 | 0.8333 |
-| Recall@10 | 0.7500 | 0.9167 |
-| MRR | 0.7500 | 0.8125 |
-| NDCG@5 | 0.7135 | 0.7495 |
+```bash
+streamlit run app/streamlit_app.py
+```
 
-The policy-oriented variant improved all four metrics on this initial four-case benchmark. In particular, it retrieved the direct implant documentation passage at rank 1 for a case where the original query did not retrieve that passage in the top 10.
+### 7.5 Run tests and evaluation
 
-A separate multi-query RRF experiment combined the original query and both alternatives. Its macro-average results were:
+```bash
+pytest tests/
+python -m src.evaluation.evaluate_retrieval
+python -m src.evaluation.compare_individual_variants
+python -m src.evaluation.compare_multi_query
+python -m src.eval.run_gold_phases
+```
 
-| Metric | Original Query | Multi-Query RRF |
-|---|---:|---:|
-| Recall@5 | 0.7500 | 0.6667 |
-| Recall@10 | 0.7500 | 0.9167 |
-| MRR | 0.7500 | 0.6562 |
-| NDCG@5 | 0.7135 | 0.6095 |
+---
 
-Although multi-query RRF improved Recall@10, it reduced Recall@5, MRR, and NDCG@5. This indicates that adding more query result lists can increase evidence coverage while also pushing relevant passages lower in the ranking.
+## 8. Evaluation
 
-**Interpretation and limitation:** These reformulations were manually authored with knowledge of the policy wording and relevant passages. The results are preliminary and should not be treated as proof of general performance. A larger benchmark with independently prepared queries and relevance judgments is needed before drawing broader conclusions. The experiments are diagnostic; policy-aware reformulation and adaptive query selection are not yet established as generally effective components of the production retrieval pipeline.
+The project includes a gold retrieval dataset, a rule-level gold dataset and benchmark scripts.
 
-### 6.3 Further Evaluation Requirements
+### 8.1 Retrieval metrics
 
-Further evaluation should measure:
+- **Recall@5 / Recall@10:** whether judged relevant evidence appears in the top 5 or 10 results.
+- **MRR:** how highly the first directly relevant passage is ranked.
+- **NDCG@5:** ranking quality with graded relevance (direct evidence = 2, supporting = 1).
 
-- Retrieval relevance and ranking quality on a larger, more diverse test set.
-- Evidence coverage across multi-part questions.
-- Citation correctness and factual-claim support.
-- Rule correctness.
-- Response grounding.
-- Abstention when evidence is insufficient.
-- Performance on queries written in ordinary beneficiary language, not only policy terminology.
+The retrieval gold set has **4 manually judged cases**: incomplete discharge summary rejection, grievance redressal after rejection, implant procedure documentation, and intraocular lens barcode information for cataract claims. It is a small diagnostic set, not an exhaustive judgment of the knowledge base.
 
-An important evaluation requirement is distinguishing between a response that contains valid citations and one that contains no citations at all.
+### 8.2 Query reformulation experiments
 
-## 7. Important Design Principles
+Macro-average results over the four cases:
 
-**Evidence before explanation**
+| Metric | Original query | Policy-oriented variant | Multi-query RRF |
+|---|---:|---:|---:|
+| Recall@5 | 0.7500 | 0.8333 | 0.6667 |
+| Recall@10 | 0.7500 | 0.9167 | 0.9167 |
+| MRR | 0.7500 | 0.8125 | 0.6562 |
+| NDCG@5 | 0.7135 | 0.7495 | 0.6095 |
 
-Responses should be grounded in retrieved policy documents.
+- The policy-oriented variant improved all four metrics, retrieving the direct implant documentation passage at rank 1 where the original query missed the top 10.
+- Multi-query RRF improved Recall@10 but reduced Recall@5, MRR and NDCG@5: more result lists increase coverage but can push relevant passages down.
 
-**Rules before generated conclusions**
+**Interpretation and limitation:** the reformulations were written manually with knowledge of the policy wording, so results are preliminary and not proof of general performance. The single-query hybrid retriever remains the baseline.
 
-Deterministic rules handle structured policy decisions.
+### 8.3 Rule-level gold cases and tests
 
-**Traceability**
+`data/eval/gold_cases.json` contains **12 pilot gold cases** (draft, pending policy-source review) covering clean rejection codes, open and expired deadline windows, partial claim data, insufficient evidence, no valid recourse, a non-rejection control and matcher-adversarial queries. The test suite covers validation, rule matching, deadline calculation, rule grounding and gold-case metadata (30 tests passing at last run).
 
-Supporting evidence should include document and page references.
+### 8.4 Further evaluation needed
 
-**Controlled generation**
+- Larger, more diverse retrieval test set with independently prepared queries.
+- Evidence coverage on multi-part questions.
+- Citation correctness and factual-claim support (valid citations vs no citations).
+- Rule correctness and abstention when evidence is insufficient.
+- Queries written in ordinary beneficiary language, not only policy terminology.
 
-The language model should explain verified information rather than independently inventing policy requirements.
+---
 
-**Uncertainty awareness**
+## 9. Design Principles
 
-The system should acknowledge insufficient or conflicting evidence instead of presenting unsupported conclusions.
+- **Evidence before explanation:** responses are grounded in retrieved policy documents.
+- **Rules before generated conclusions:** deterministic rules handle structured decisions.
+- **Traceability:** evidence carries document and page references.
+- **Controlled generation:** the model explains verified information and does not invent requirements.
+- **Uncertainty awareness:** insufficient or conflicting evidence is acknowledged, not hidden.
 
-## 8. Current Development Status
+## 10. Current Status
 
-The project has implemented the major components of document acquisition, PDF processing, knowledge-base construction, hybrid retrieval, deterministic rules, response validation, and bounded retrieval retry.
+Implemented: document acquisition, PDF processing, knowledge base, hybrid retrieval, deterministic rules and deadlines, response validation, bounded retrieval retry, and a Streamlit interface.
 
-Current development and evaluation focus on:
+In progress:
 
-- Expanding the retrieval gold dataset beyond the initial four diagnostic cases.
-- Investigating policy-aware query reformulation and when a retrieval retry is warranted.
-- Improving evidence coverage without degrading top-ranked evidence.
+- Expanding the retrieval gold dataset beyond four cases.
+- Studying policy-aware query reformulation and when a retry is warranted.
 - Improving citation validation and factual-claim support.
-- Testing deterministic rule correctness.
-- Evaluating end-to-end response reliability.
-- Handling missing, outdated, or conflicting policy evidence.
+- Testing rule correctness and end-to-end response reliability.
+- Handling missing, outdated or conflicting policy evidence.
 
-The current experiments show that a manually written policy-oriented query can improve retrieval on some cases, while unconditional multi-query RRF can harm ranking quality. The existing single-query hybrid retriever remains the baseline; these findings have not yet justified replacing it with unconditional multi-query retrieval.
+## 11. Limitations
 
-## 9. Limitations
+- Retrieved evidence does not by itself establish that a rejection is legally or procedurally justified.
+- Some requirements apply only to specific procedures or circumstances.
+- Publication dates and effective dates are not necessarily the same.
+- Scanned PDFs may need OCR.
+- Similar passages across documents can affect ranking.
+- Generated explanations still need careful evaluation.
 
-- Retrieved evidence does not automatically establish that a claim rejection is legally or procedurally justified.
-- Some policy requirements apply only to specific procedures or circumstances.
-- Document publication dates and effective dates are not necessarily the same.
-- Scanned PDFs may require additional OCR processing.
-- Similar policy passages across multiple documents can affect retrieval ranking.
-- Generated explanations require evidence validation and careful evaluation.
+## 12. Vision
 
-## 10. Project Vision
-
-The objective is to build a transparent, evidence-grounded assistant that helps users understand AB-PMJAY claim-related issues and navigate grievance redressal procedures.
-
-The system is intended to support understanding and access to policy information, not replace the authorities responsible for official claim decisions.
+A transparent, evidence-grounded assistant that helps users understand AB-PMJAY claim issues and navigate grievance procedures. It supports understanding of policy information and does not replace the authorities responsible for official claim decisions.
