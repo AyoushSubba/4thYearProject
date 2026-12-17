@@ -11,6 +11,11 @@ class ClaimQuery(BaseModel):
     user_role: Literal["beneficiary", "provider"] = "beneficiary"
     rejection_code: Optional[str] = None
     hospital_type: Optional[Literal["private", "public"]] = None
+    facts: dict[str, str] = Field(
+	default_factory=dict,
+        description="Explicitly supplied or user-confirmed facts collected during intake."
+    )
+
     days_since_rejection: Optional[int] = Field(default=None, ge=0)  # legacy Phase 1 compatibility
     event_dates: dict[str, datetime] = Field(default_factory=dict, description="ISO datetimes keyed by v2 anchor_event")
 
