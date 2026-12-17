@@ -188,6 +188,32 @@ The system also includes a bounded retrieval-retry workflow using LangGraph.
 When the initial retrieval is insufficient, the workflow can attempt a corrective query and retrieve evidence again.
 
 The retry process is bounded to avoid uncontrolled retrieval loops.
+## 3.9 Phase 3: Bounded Agentic RAG Workflow
+
+The system implements a bounded agentic RAG workflow that combines policy retrieval, deterministic rule matching, LLM-based explanation generation, and evidence validation.
+
+   ## Implemented Components
+
+- **Structured Fact Intake:** Collects the user's role, issue category, hospital empanelment status, incident timing, and grievance registration status.
+- **Deterministic Rule Matching:** Matches policy rules using user role, query information, and structured intake facts.
+- **Deadline Calculation:** Calculates deadlines only when the required event date/time is available and the corresponding rule is verified in the policy corpus.
+- **Hybrid Policy Retrieval:** Uses PostgreSQL with pgvector-based semantic retrieval and keyword-based retrieval.
+- **Bounded Agentic Retrieval:** Supports one corrective query reformulation and retrieval attempt when the initial evidence is missing or insufficiently relevant.
+- **LLM-Based Explanation:** Generates explanations using the retrieved policy passages.
+- **Validation Gate:** Validates citations and applies verified deterministic rules to prevent unsupported deadline and recourse guidance.
+
+    ## Current Evaluation Status
+
+- Python compilation successful for the updated Phase 3 workflow and deadline calculator.
+- 30 existing tests passed across validation, rule matching, deadline calculation, rule grounding, and gold-case metadata.
+- End-to-end terminal intake and Phase 3 execution completed successfully.
+- Relevant policy retrieval and evidence-grounded response quality remain under evaluation.
+
+    ### Design Principle
+
+**AI explains, but rules decide.**
+
+The LLM is responsible for explaining policy information, while verified deterministic rules govern applicable procedural guidance and deadline calculations.
 
 ## 4. Technology Stack
 
