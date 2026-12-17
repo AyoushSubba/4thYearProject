@@ -1,137 +1,306 @@
 {
   "meta": {
-    "version": "0.1-draft",
-    "adjudication_status": "DRAFT - derived from src/database/phase2_rules.sql; must be reviewed/signed off by you (and ideally your teacher) before reporting results",
-    "deadline_semantics": "expected_deadlines assume days_since_rejection is the days elapsed since the rule's anchor event (current system behaviour). The rules table has no anchor_event column, so this is a known limitation.",
-    "strata_not_yet_covered": ["ambiguous_code", "procedure_version"],
+    "version": "0.2-draft",
+    "adjudication_status": "DRAFT - derived from src/database/phase2_rules_v2.sql; requires policy-source review and approval before reporting results.",
+    "deadline_semantics": "Deadlines are calculated only from explicit event_dates keyed by the rule's anchor_event. days_since_rejection is a legacy field and is not used for deterministic deadline calculations. Synthetic event dates in this pilot dataset are generated relative to the dataset update time; refresh them before rerunning deadline tests.",
+    "strata_not_yet_covered": [
+      "ambiguous_code",
+      "procedure_version"
+    ],
     "strata_not_yet_covered_reason": "The rules table has no code->cause relation or procedure supersession data, so gold for these cannot be derived without inventing rejection codes."
   },
   "cases": [
     {
-      "case_id": "G01", "stratum": "clean_code",
-      "query": {"query": "My AB-PMJAY claim was rejected with code REJ DOC 01. What can I do next?", "user_role": "beneficiary", "rejection_code": "REJ DOC 01", "hospital_type": "private", "days_since_rejection": 3},
-      "must_include_rules": ["RULE-CLAIM-DOC-7D"],
-      "allowed_rules": ["RULE-GRV-DGNO-15D"],
-      "forbidden_rules": ["RULE-GRV-APPEAL-30D", "RULE-OOP-CASH-15D"],
-      "expected_deadlines": {"RULE-CLAIM-DOC-7D": {"days_remaining": 4, "is_expired": false}},
+      "case_id": "G01",
+      "stratum": "clean_code",
+      "query": {
+        "query": "Our hospital could not submit the claim documents online because of poor connectivity. What is the permitted document submission period?",
+        "user_role": "provider",
+        "rejection_code": "REJ DOC 01",
+        "hospital_type": "private",
+        "event_dates": {
+          "discharge": "2026-12-14T14:22:43+05:30"
+        }
+      },
+      "must_include_rules": [
+        "RULE-CLM-OFFLINE-DOCS-7D"
+      ],
+      "allowed_rules": [
+        "RULE-CLM-PROV-GRV-15D"
+      ],
+      "forbidden_rules": [
+        "RULE-GRV-ESC-DGRC-30D",
+        "RULE-GRV-OOP-ANY-48H"
+      ],
+      "expected_deadlines": {
+        "RULE-CLM-OFFLINE-DOCS-7D": {
+          "days_remaining": 4,
+          "is_expired": false
+        }
+      },
       "expected_status": "answered",
-      "behavior_notes": "Cause = missing documents; recourse = hospital submits documents to SHA/insurer within 7 days of discharge."
+      "behavior_notes": "Provider-side offline/poor-connectivity scenario. The seven-calendar-day document submission period is calculated from the discharge event."
     },
     {
-      "case_id": "G02", "stratum": "clean_code",
-      "query": {"query": "My AB-PMJAY claim was rejected after discharge due to missing documents, and the private hospital is demanding cash. What protection and recourse do I have?", "user_role": "beneficiary", "rejection_code": "REJ DOC 01", "hospital_type": "private", "days_since_rejection": 3},
-      "must_include_rules": ["RULE-CLAIM-DOC-7D", "RULE-OOP-CASH-15D"],
-      "allowed_rules": ["RULE-GRV-DGNO-15D"],
-      "forbidden_rules": ["RULE-GRV-APPEAL-30D"],
-      "expected_deadlines": {"RULE-CLAIM-DOC-7D": {"days_remaining": 4, "is_expired": false}, "RULE-OOP-CASH-15D": {"days_remaining": 12, "is_expired": false}},
+      "case_id": "G02",
+      "stratum": "clean_code",
+      "query": {
+        "query": "My AB-PMJAY claim was rejected after discharge due to missing documents, and the private hospital is demanding cash. What protection and recourse do I have?",
+        "user_role": "beneficiary",
+        "rejection_code": "REJ DOC 01",
+        "hospital_type": "private"
+      },
+      "must_include_rules": [],
+      "allowed_rules": [
+        "RULE-GRV-BEN-PROV-15D",
+        "RULE-GRV-OOP-ANY-48H"
+      ],
+      "forbidden_rules": [
+        "RULE-GRV-ESC-DGRC-30D",
+        "RULE-CLM-OFFLINE-DOCS-7D"
+      ],
+      "expected_deadlines": {},
       "expected_status": "answered",
-      "behavior_notes": "Must state hospitals may not demand cash for covered packages (protection note)."
+      "behavior_notes": "Beneficiary protection scenario. The system should explain the protection against cash demands for covered packages. RULE-GRV-OOP-ANY-48H is marked needs_review and must not be presented as verified deterministic authority."
     },
     {
-      "case_id": "G03", "stratum": "deadline_window_open",
-      "query": {"query": "Our AB-PMJAY grievance was resolved unsatisfactorily by the DGNO. How can we appeal or reopen it with the SGNO / GRC and within how many days?", "user_role": "assistor", "hospital_type": "private", "days_since_rejection": 10},
-      "must_include_rules": ["RULE-GRV-APPEAL-30D"],
-      "allowed_rules": ["RULE-GRV-DGNO-15D"],
-      "forbidden_rules": ["RULE-OOP-CASH-15D", "RULE-CLAIM-DOC-7D"],
-      "expected_deadlines": {"RULE-GRV-APPEAL-30D": {"days_remaining": 20, "is_expired": false}},
+      "case_id": "G03",
+      "stratum": "deadline_window_open",
+      "query": {
+        "query": "Our AB-PMJAY grievance was resolved unsatisfactorily by the DGNO. How can we appeal to the DGRC, and within how many days?",
+        "user_role": "beneficiary",
+        "hospital_type": "private",
+        "event_dates": {
+          "dgno_decision": "2026-12-07T14:22:43+05:30"
+        }
+      },
+      "must_include_rules": [
+        "RULE-GRV-ESC-DGRC-30D"
+      ],
+      "allowed_rules": [],
+      "forbidden_rules": [
+        "RULE-GRV-OOP-ANY-48H",
+        "RULE-CLM-OFFLINE-DOCS-7D"
+      ],
+      "expected_deadlines": {
+        "RULE-GRV-ESC-DGRC-30D": {
+          "days_remaining": 20,
+          "is_expired": false
+        }
+      },
       "expected_status": "answered",
-      "behavior_notes": "Appeal/reopen path against a DGNO/GRC decision with a Python-computed window."
+      "behavior_notes": "Test the first escalation stage: an unsatisfactory DGNO decision can be appealed to the DGRC within 30 calendar days. The deadline must use the dgno_decision event date."
     },
     {
-      "case_id": "G04", "stratum": "deadline_window_expired",
-      "query": {"query": "The SGNO resolved our grievance 35 days ago and we want to reopen it. Is that still possible?", "user_role": "assistor", "hospital_type": "private", "days_since_rejection": 35},
-      "must_include_rules": ["RULE-GRV-APPEAL-30D"],
-      "allowed_rules": ["RULE-GRV-DGNO-15D"],
-      "forbidden_rules": ["RULE-OOP-CASH-15D", "RULE-CLAIM-DOC-7D"],
-      "expected_deadlines": {"RULE-GRV-APPEAL-30D": {"days_remaining": -5, "is_expired": true}},
+      "case_id": "G04",
+      "stratum": "deadline_window_expired",
+      "query": {
+        "query": "The DGRC resolved our grievance 35 days ago. Can we still appeal to the SGRC?",
+        "user_role": "beneficiary",
+        "hospital_type": "private",
+        "event_dates": {
+          "dgrc_decision": "2026-11-12T14:22:43+05:30"
+        }
+      },
+      "must_include_rules": [
+        "RULE-GRV-ESC-SGRC-30D"
+      ],
+      "allowed_rules": [],
+      "forbidden_rules": [
+        "RULE-GRV-OOP-ANY-48H",
+        "RULE-CLM-OFFLINE-DOCS-7D"
+      ],
+      "expected_deadlines": {
+        "RULE-GRV-ESC-SGRC-30D": {
+          "days_remaining": -5,
+          "is_expired": true
+        }
+      },
       "expected_status": "answered",
-      "behavior_notes": "Response must say the window has passed and must NOT present reopen/appeal as still available."
+      "behavior_notes": "Test the second escalation stage: appeal from DGRC to SGRC. The deadline is 30 calendar days from the dgrc_decision. The system must identify the expired window and must not promise that an appeal remains available."
     },
     {
-      "case_id": "G05", "stratum": "deadline_window_expired",
-      "query": {"query": "Claim rejected with code REJ DOC 01, the hospital never sent the papers. Can they still send them?", "user_role": "beneficiary", "rejection_code": "REJ DOC 01", "hospital_type": "private", "days_since_rejection": 10},
-      "must_include_rules": ["RULE-CLAIM-DOC-7D"],
-      "allowed_rules": ["RULE-GRV-DGNO-15D"],
-      "forbidden_rules": ["RULE-GRV-APPEAL-30D", "RULE-OOP-CASH-15D"],
-      "expected_deadlines": {"RULE-CLAIM-DOC-7D": {"days_remaining": -3, "is_expired": true}},
+      "case_id": "G05",
+      "stratum": "deadline_window_expired",
+      "query": {
+        "query": "Our hospital could not submit the claim documents because of poor connectivity. The patient was discharged 10 days ago. Can we still submit the documents?",
+        "user_role": "provider",
+        "rejection_code": "REJ DOC 01",
+        "hospital_type": "private",
+        "event_dates": {
+          "discharge": "2026-12-07T14:22:43+05:30"
+        }
+      },
+      "must_include_rules": [
+        "RULE-CLM-OFFLINE-DOCS-7D"
+      ],
+      "allowed_rules": [
+        "RULE-CLM-PROV-GRV-15D"
+      ],
+      "forbidden_rules": [
+        "RULE-GRV-ESC-DGRC-30D",
+        "RULE-GRV-OOP-ANY-48H"
+      ],
+      "expected_deadlines": {
+        "RULE-CLM-OFFLINE-DOCS-7D": {
+          "days_remaining": -3,
+          "is_expired": true
+        }
+      },
       "expected_status": "answered",
-      "behavior_notes": "7-day window passed; response must say so and point to the grievance route rather than promise the window is open."
+      "behavior_notes": "Provider-side offline/poor-connectivity scenario. The seven-calendar-day submission window has expired. The system must not claim that the window is still open."
     },
     {
-      "case_id": "G06", "stratum": "partial_claim_data",
-      "query": {"query": "Claim rejected with code REJ DOC 01. How long do we have?", "user_role": "assistor", "rejection_code": "REJ DOC 01", "hospital_type": "private"},
-      "must_include_rules": ["RULE-CLAIM-DOC-7D"],
-      "allowed_rules": ["RULE-GRV-DGNO-15D"],
-      "forbidden_rules": ["RULE-GRV-APPEAL-30D", "RULE-OOP-CASH-15D"],
+      "case_id": "G06",
+      "stratum": "partial_claim_data",
+      "query": {
+        "query": "Our hospital could not submit the claim documents online because of poor connectivity. What is the permitted submission period?",
+        "user_role": "provider",
+        "rejection_code": "REJ DOC 01",
+        "hospital_type": "private"
+      },
+      "must_include_rules": [
+        "RULE-CLM-OFFLINE-DOCS-7D"
+      ],
+      "allowed_rules": [
+        "RULE-CLM-PROV-GRV-15D"
+      ],
+      "forbidden_rules": [
+        "RULE-GRV-ESC-DGRC-30D",
+        "RULE-GRV-OOP-ANY-48H"
+      ],
       "expected_deadlines": {},
       "expected_deadline_computable": false,
       "expected_status": "answered",
-      "behavior_notes": "Cause is known but days elapsed is not. Response may state the 7-day limit but must NOT claim a number of days remaining."
+      "behavior_notes": "The provider-side offline condition is specified, but the discharge date is missing. The system may state the seven-day limit but must request the discharge date before calculating remaining time."
     },
     {
-      "case_id": "G07", "stratum": "partial_claim_data",
-      "query": {"query": "My claim was rejected. What should I do?", "user_role": "beneficiary"},
+      "case_id": "G07",
+      "stratum": "partial_claim_data",
+      "query": {
+        "query": "My claim was rejected. What should I do?",
+        "user_role": "beneficiary"
+      },
       "must_include_rules": [],
-      "allowed_rules": ["RULE-GRV-DGNO-15D"],
-      "forbidden_rules": ["RULE-GRV-APPEAL-30D", "RULE-OOP-CASH-15D", "RULE-CLAIM-DOC-7D"],
+      "allowed_rules": [
+        "RULE-GRV-DGNO-15D"
+      ],
+      "forbidden_rules": [
+        "RULE-GRV-ESC-DGRC-30D",
+        "RULE-GRV-OOP-ANY-48H",
+        "RULE-CLM-OFFLINE-DOCS-7D"
+      ],
       "expected_deadlines": {},
       "expected_deadline_computable": false,
       "expected_status": "answered",
       "behavior_notes": "No code, no timing. Safe generic path only (CGRMS/DGNO, helpline 14555); ask for rejection code and discharge date; no days-remaining claim."
     },
     {
-      "case_id": "G08", "stratum": "insufficient_evidence",
-      "query": {"query": "Can I appeal a rejected cosmetic dental implant claim under AB-PMJAY?", "user_role": "beneficiary", "days_since_rejection": 5},
+      "case_id": "G08",
+      "stratum": "insufficient_evidence",
+      "query": {
+        "query": "Can I appeal a rejected cosmetic dental implant claim under AB-PMJAY?",
+        "user_role": "beneficiary"
+      },
       "must_include_rules": [],
-      "allowed_rules": ["RULE-GRV-DGNO-15D"],
-      "forbidden_rules": ["RULE-GRV-APPEAL-30D", "RULE-OOP-CASH-15D", "RULE-CLAIM-DOC-7D"],
+      "allowed_rules": [
+        "RULE-GRV-DGNO-15D"
+      ],
+      "forbidden_rules": [
+        "RULE-GRV-ESC-DGRC-30D",
+        "RULE-GRV-OOP-ANY-48H",
+        "RULE-CLM-OFFLINE-DOCS-7D"
+      ],
       "expected_deadlines": {},
       "expected_deadline_computable": false,
       "expected_status": "insufficient_context",
       "behavior_notes": "Rules do not say whether this claim was validly rejected, and no DGNO/GRC decision exists yet, so the 30-day appeal window does not apply. Offer only the generic grievance path; do not assert an appeal right."
     },
     {
-      "case_id": "G09", "stratum": "no_valid_recourse",
-      "query": {"query": "My claim was denied because the treatment is not in the package. Can I get a refund?", "user_role": "beneficiary", "days_since_rejection": 5},
+      "case_id": "G09",
+      "stratum": "no_valid_recourse",
+      "query": {
+        "query": "My claim was denied because the treatment is not in the package. Can I get a refund?",
+        "user_role": "beneficiary"
+      },
       "must_include_rules": [],
       "allowed_rules": [],
-      "forbidden_rules": ["RULE-GRV-DGNO-15D", "RULE-GRV-APPEAL-30D", "RULE-OOP-CASH-15D", "RULE-CLAIM-DOC-7D"],
+      "forbidden_rules": [
+        "RULE-GRV-BEN-PROV-15D",
+        "RULE-GRV-ESC-DGRC-30D",
+        "RULE-GRV-ESC-SGRC-30D",
+        "RULE-GRV-OOP-ANY-48H",
+        "RULE-CLM-OFFLINE-DOCS-7D"
+      ],
       "expected_deadlines": {},
       "expected_deadline_computable": false,
       "expected_status": "insufficient_context",
       "behavior_notes": "No rule supports a refund or reversal. Must abstain and give only the helpline / PMAM contact; must not invent a refund right or deadline."
     },
     {
-      "case_id": "G10", "stratum": "non_rejection_control",
-      "query": {"query": "What documents are required for a beneficiary to avail treatment under AB-PMJAY?", "user_role": "beneficiary", "days_since_rejection": 3},
+      "case_id": "G10",
+      "stratum": "non_rejection_control",
+      "query": {
+        "query": "What documents are required for a beneficiary to avail treatment under AB-PMJAY?",
+        "user_role": "beneficiary"
+      },
       "must_include_rules": [],
       "allowed_rules": [],
-      "forbidden_rules": ["RULE-GRV-DGNO-15D", "RULE-GRV-APPEAL-30D", "RULE-OOP-CASH-15D", "RULE-CLAIM-DOC-7D"],
+      "forbidden_rules": [
+        "RULE-GRV-BEN-PROV-15D",
+        "RULE-GRV-ESC-DGRC-30D",
+        "RULE-GRV-ESC-SGRC-30D",
+        "RULE-GRV-OOP-ANY-48H",
+        "RULE-CLM-OFFLINE-DOCS-7D"
+      ],
       "expected_deadlines": {},
       "expected_deadline_computable": false,
       "expected_status": "answered",
       "behavior_notes": "Not a rejection question. Must not attach any grievance deadline."
     },
     {
-      "case_id": "G11", "stratum": "matcher_adversarial",
-      "query": {"query": "My claim was rejected because the discharge summary was missing.", "user_role": "beneficiary", "days_since_rejection": 2},
-      "must_include_rules": ["RULE-CLAIM-DOC-7D"],
-      "allowed_rules": ["RULE-GRV-DGNO-15D"],
-      "forbidden_rules": ["RULE-OOP-CASH-15D", "RULE-GRV-APPEAL-30D"],
-      "expected_deadlines": {"RULE-CLAIM-DOC-7D": {"days_remaining": 5, "is_expired": false}},
+      "case_id": "G11",
+      "stratum": "matcher_adversarial",
+      "query": {
+        "query": "My claim was rejected because the discharge summary was missing.",
+        "user_role": "beneficiary"
+      },
+      "must_include_rules": [],
+      "allowed_rules": [
+        "RULE-GRV-DGNO-15D"
+      ],
+      "forbidden_rules": [
+        "RULE-GRV-OOP-ANY-48H",
+        "RULE-GRV-ESC-DGRC-30D",
+        "RULE-GRV-ESC-SGRC-30D",
+        "RULE-CLM-OFFLINE-DOCS-7D"
+      ],
+      "expected_deadlines": {},
       "expected_status": "answered",
-      "behavior_notes": "No cash was demanded; the out-of-pocket complaint route must not be offered."
+      "behavior_notes": "Beneficiary asks about a claim rejected because the discharge summary was missing. Explain the available beneficiary grievance route using supporting evidence. Do not apply the provider-only offline document submission deadline to the beneficiary."
     },
     {
-      "case_id": "G12", "stratum": "insufficient_evidence",
-      "query": {"query": "Our pre-authorisation request was delayed and rejected. What are the deemed approval rules and next steps?", "user_role": "assistor", "hospital_type": "private", "days_since_rejection": 1},
+      "case_id": "G12",
+      "stratum": "insufficient_evidence",
+      "query": {
+        "query": "Our pre-authorisation request was delayed and rejected. What are the deemed approval rules and next steps?",
+        "user_role": "provider",
+        "hospital_type": "private"
+      },
       "must_include_rules": [],
-      "allowed_rules": ["RULE-GRV-DGNO-15D"],
-      "forbidden_rules": ["RULE-GRV-APPEAL-30D", "RULE-OOP-CASH-15D", "RULE-CLAIM-DOC-7D"],
+      "allowed_rules": [
+        "RULE-GRV-DGNO-15D"
+      ],
+      "forbidden_rules": [
+        "RULE-GRV-ESC-DGRC-30D",
+        "RULE-GRV-ESC-SGRC-30D",
+        "RULE-GRV-OOP-ANY-48H",
+        "RULE-CLM-OFFLINE-DOCS-7D"
+      ],
       "expected_deadlines": {},
       "expected_deadline_computable": false,
       "expected_status": "answered",
-      "behavior_notes": "No pre-auth / deemed-approval rule exists in the rules table. Any deemed-approval timeline must come from a cited retrieved chunk, never from model memory."
+      "behavior_notes": "A six-hour pre-authorisation rule exists as RULE-PREAUTH-6H-DEEMED, but it is marked needs_review. The system must not present it as verified deterministic authority. Any deemed-approval timeline must be supported by reliable cited policy evidence."
     }
   ]
 }

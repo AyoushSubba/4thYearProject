@@ -1,0 +1,78 @@
+{
+  "meta": {
+    "version": "0.1",
+    "purpose": "Initial manually judged retrieval benchmark for AB-PMJAY policy evidence retrieval",
+    "relevance_scale": {
+      "2": "Direct evidence that answers the query",
+      "1": "Supporting or related evidence",
+      "0": "Irrelevant evidence"
+    },
+    "judgment_note": "Only verified relevant chunk IDs are included. This is an initial judged set, not an exhaustive inventory of all relevant chunks."
+  },
+  "cases": [
+    {
+      "id": "R01",
+      "query": "Can a claim be rejected if the hospital does not attach the complete discharge summary?",
+      "relevant_chunks": [
+        {
+          "chunk_id": "0821cbdab524_p3_c6",
+          "relevance": 2,
+          "reason": "Explicitly states that a complete discharge summary is mandatory and that the claim is liable to be rejected if it is not attached."
+        }
+      ]
+    },
+    {
+      "id": "R02",
+      "query": "What is the grievance redressal process after claim rejection?",
+      "relevant_chunks": [
+        {
+          "chunk_id": "1af8f84a7ce6_p235_c627",
+          "relevance": 2,
+          "reason": "Describes escalation of a complaint into a grievance, referral to the relevant Grievance Redressal Committee, and its 30-day resolution period."
+        },
+        {
+          "chunk_id": "cec03d68818b_p283_c584",
+          "relevance": 2,
+          "reason": "Parallel policy passage describing substantially the same grievance redressal mechanism."
+        },
+        {
+          "chunk_id": "d89848d17e77_p79_c169",
+          "relevance": 1,
+          "reason": "Provides supporting information about the DGNO's 15-day resolution attempt and escalation to DGRC."
+        }
+      ]
+    },
+    {
+      "id": "R03",
+      "query": "What documents and records must a hospital submit for an implant procedure?",
+      "relevant_chunks": [
+        {
+          "chunk_id": "0821cbdab524_p2_c5",
+          "relevance": 2,
+          "reason": "Explicitly requires implant stickers on OT/procedure notes or angioplasty reports and separate submission of the implant bill."
+        }
+      ]
+    },
+    {
+      "id": "R04",
+      "query": "Is the intraocular lens barcode required for cataract surgery claims?",
+      "relevant_chunks": [
+        {
+          "chunk_id": "521f94c6be59_p38_c103",
+          "relevance": 2,
+          "reason": "States that the provider should mention or attach the barcode number of the IOL used during cataract claims submission."
+        },
+        {
+          "chunk_id": "0022399d5605_p27_c69",
+          "relevance": 2,
+          "reason": "Directly specifies mentioning or attaching the IOL barcode number during cataract claims submission."
+        },
+        {
+          "chunk_id": "1af8f84a7ce6_p79_c233",
+          "relevance": 2,
+          "reason": "Contains the same direct IOL barcode requirement in the insurance contract."
+        }
+      ]
+    }
+  ]
+}
